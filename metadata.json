@@ -1,0 +1,6 @@
+{
+  "name": "PagoYa",
+  "description": "Asistente de Pagos Venezuela para gestionar cobros y notificaciones de Pago Móvil.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
