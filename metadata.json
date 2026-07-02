@@ -1,6 +1,6 @@
 {
   "name": "PagoYa",
-  "description": "Asistente de Pagos Venezuela para gestionar cobros y notificaciones de Pago Móvil.",
+  "description": "Sistema de Control de Atenciones y Morbilidad para el Servicio de Salud Ocupacional de Agropecuaria La Rosaliera con sincronización en la nube.",
   "requestFramePermissions": ["camera"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

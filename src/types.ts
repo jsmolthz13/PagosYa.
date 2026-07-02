@@ -1,33 +1,42 @@
-export interface UserProfile {
-  id: string;
-  full_name: string | null;
-  rol: 'admin' | 'comerciante' | string;
-  activo: boolean;
-  banco: string | null;
-  telefono: string | null;
-  cedula: string | null;
-  email?: string;
-  created_at?: string;
+export interface SignosVitales {
+  pa: string;
+  pulso: number | null;
+  temp: number | null;
+  saturacion: number | null;
+  peso: number | null;
+  talla: number | null;
 }
 
-export interface Pago {
-  id?: string | number;
-  pago_id: string | null;
-  user_id: string;
+export interface Atencion {
+  id?: string;
+  numAtencion: string;
+  fecha: string;
+  hora: string;
+  cedula: string;
   nombre: string;
-  concepto: string;
-  monto: number;
-  referencia: string;
-  url_imagen: string | null;
-  fecha_registro: string;
-  profiles?: {
-    full_name: string | null;
-  };
-}
-
-export interface SystemLog {
-  id: string;
-  text: string;
-  timestamp: string;
-  type: 'info' | 'success' | 'error' | 'warning';
+  apellido: string;
+  nuevo: 'Sí' | 'No';
+  edad: number | null;
+  sexo: 'M' | 'F' | '';
+  telefono: string;
+  ubicacion: string;
+  residencia: string;
+  tipoProfesional: string;
+  nombreProfesional: string;
+  especialidad: string;
+  tipoConsulta: string;
+  categoriaAtencion: string;
+  motivo: string;
+  tipoEvento: string;
+  detalleEvento: string;
+  signosVitales: SignosVitales;
+  hallazgos: string;
+  diagnostico: string;
+  tratamiento: string;
+  examenes: string;
+  reposo: 'Sí' | 'No';
+  diasReposo: number | null;
+  proxControl: string;
+  observaciones: string;
+  adjuntos: string[]; // Array of base64 strings
 }

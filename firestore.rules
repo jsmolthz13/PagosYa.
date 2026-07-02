@@ -1,0 +1,8 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /artifacts/6253a467-9881-4b3a-b5de-cce086aa1f45/{document=**} {
+      allow read, write: if true;
+    }
+  }
+}

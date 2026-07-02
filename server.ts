@@ -3,6 +3,7 @@ import path from "path";
 import dotenv from "dotenv";
 import { fileURLToPath } from "url";
 import https from "https";
+import fs from "fs";
 
 dotenv.config();
 
@@ -166,6 +167,21 @@ app.get("/api/bcv-rates", async (req, res) => {
 // Basic Health Check
 app.get("/api/health", (req, res) => {
   res.json({ status: "ok", time: new Date().toISOString() });
+});
+
+// Expose Firebase config securely
+app.get("/api/firebase-config", (req, res) => {
+  try {
+    const configPath = path.join(process.cwd(), "firebase-applet-config.json");
+    if (fs.existsSync(configPath)) {
+      const configRaw = fs.readFileSync(configPath, "utf-8");
+      res.json(JSON.parse(configRaw));
+    } else {
+      res.status(404).json({ error: "Firebase applet config not found" });
+    }
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 async function startServer() {

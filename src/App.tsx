@@ -1,2774 +1,3031 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { createClient } from '@supabase/supabase-js';
+import { motion, AnimatePresence } from 'motion/react';
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import {
-  CreditCard,
-  CheckCircle2,
-  AlertTriangle,
-  Copy,
-  Check,
-  LogOut,
-  Upload,
-  Trash2,
-  Search,
+  Stethoscope,
+  Clock,
+  TrendingUp,
   User,
-  Shield,
-  Loader2,
-  Calendar,
-  DollarSign,
-  Smartphone,
-  BookOpen,
-  Download,
-  X,
-  FileSpreadsheet,
   Activity,
   Plus,
-  RefreshCw,
-  ExternalLink,
-  QrCode,
-  Calculator,
+  Trash2,
+  Edit,
+  Printer,
+  Copy,
+  Check,
+  Share2,
+  Search,
+  Calendar,
+  AlertTriangle,
+  Upload,
+  X,
+  Database,
+  Cloud,
+  CloudOff,
+  ChevronRight,
+  ChevronDown,
+  Info,
+  CheckCircle,
+  FileSpreadsheet,
+  FileText,
+  UserCheck,
+  Heart,
+  Thermometer,
+  Droplet,
+  Users,
+  Briefcase,
+  Award,
   Percent,
-  Coins,
-  Camera
+  UserPlus,
+  ExternalLink
 } from 'lucide-react';
-import { UserProfile, Pago, SystemLog } from './types';
-import { PagoYaLogo } from './components/PagoYaLogo';
-import jsQR from 'jsqr';
-import { parsePagoMovilQr, generatePagoMovilQrString } from './utils/qrParser';
+import { Atencion, SignosVitales } from './types';
+import { initializeApp, getApps, getApp } from 'firebase/app';
+import { getAuth, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
+import { getFirestore, collection, doc, setDoc, onSnapshot, addDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 
-// Supabase Configuration
-const supabaseUrl = 'https://rmmyvqzrfbgnmjvyitso.supabase.co';
-const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJtbXl2cXpyZmJnbm1qdnlpdHNvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI3MjAwMTAsImV4cCI6MjA5ODI5NjAxMH0.iw-iL0JP3pmJEW9f790ozyykjJyVwNCudNuqbf7kSeo';
-
-// Create Supabase client
-const supabase = createClient(supabaseUrl, supabaseAnonKey, {
-  auth: {
-    autoRefreshToken: true,
-    persistSession: true,
-    detectSessionInUrl: true
+// Animation variants for beautiful staggered entry and modern micro-interactions
+const containerVariants = {
+  hidden: { opacity: 0 },
+  visible: {
+    opacity: 1,
+    transition: {
+      staggerChildren: 0.04,
+      delayChildren: 0.05
+    }
   }
-});
+};
+
+const cardVariants = {
+  hidden: { opacity: 0, y: 15, scale: 0.98 },
+  visible: { 
+    opacity: 1, 
+    y: 0, 
+    scale: 1,
+    transition: { type: "spring", stiffness: 280, damping: 24 }
+  }
+};
+
+const statCardVariants = {
+  hidden: { opacity: 0, scale: 0.93, y: 12 },
+  visible: { 
+    opacity: 1, 
+    scale: 1, 
+    y: 0,
+    transition: { type: "spring", stiffness: 320, damping: 22 } 
+  }
+};
+
+enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+  let currentUser: any = null;
+  try {
+    if (getApps().length > 0) {
+      const auth = getAuth(getApp());
+      currentUser = auth.currentUser;
+    }
+  } catch (e) {
+    // ignore
+  }
+
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: currentUser?.uid,
+      email: currentUser?.email,
+      emailVerified: currentUser?.emailVerified,
+      isAnonymous: currentUser?.isAnonymous,
+      tenantId: currentUser?.tenantId,
+      providerInfo: currentUser?.providerData?.map((provider: any) => ({
+        providerId: provider.providerId,
+        email: provider.email,
+      })) || []
+    },
+    operationType,
+    path
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
 
 export default function App() {
-  // Navigation & Screen Control
-  const [currentView, setCurrentView] = useState<'deudor' | 'auth' | 'dashboard'>('auth');
+  const [firebaseInited, setFirebaseInited] = useState(false);
+  const [firebaseConfig, setFirebaseConfig] = useState<any>(null);
   const [dbStatus, setDbStatus] = useState<{ status: 'connecting' | 'connected' | 'error'; text: string }>({
     status: 'connecting',
     text: 'Conectando...'
   });
 
-  // Query Parameters
-  const [merchantUserId, setMerchantUserId] = useState<string | null>(null);
-  const [pagoIdFromUrl, setPagoIdFromUrl] = useState<string | null>(null);
-
-  // Merchant Information (for deudor view)
-  const [merchantProfile, setMerchantProfile] = useState<UserProfile | null>(null);
-  const [isLinkUsed, setIsLinkUsed] = useState(false);
-
-  // Authentication state
-  const [isRegisterMode, setIsRegisterMode] = useState(false);
-  const [authEmail, setAuthEmail] = useState('');
-  const [authPassword, setAuthPassword] = useState('');
-  const [authName, setAuthName] = useState('');
-  const [authLoading, setAuthLoading] = useState(false);
-
-  // Active Merchant Session
-  const [sessionUser, setSessionUser] = useState<any>(null);
-  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
-  const [dashboardTab, setDashboardTab] = useState<'cobros' | 'perfil' | 'admin'>('cobros');
-
-  // Copy success indicator states
+  const [atenciones, setAtenciones] = useState<Atencion[]>([]);
+  const [localAtenciones, setLocalAtenciones] = useState<Atencion[]>([]);
+  const [imagenesTemp, setImagenesTemp] = useState<{ previewURL: string; base64: string }[]>([]);
+  const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [idAEliminar, setIdAEliminar] = useState<string | null>(null);
+  const [currentTab, setCurrentTab] = useState<'registro' | 'historial' | 'estadisticas'>('registro');
   const [copiedStates, setCopiedStates] = useState<{ [key: string]: boolean }>({});
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' | 'warning' } | null>(null);
 
-  // Client (Deudor) Form Data
-  const [clientName, setClientName] = useState('');
-  const [clientConcept, setClientConcept] = useState('');
-  const [clientMonto, setClientMonto] = useState('');
-  const [clientReferencia, setClientReferencia] = useState('');
-  const [clientFile, setClientFile] = useState<File | null>(null);
-  const [clientPreviewUrl, setClientPreviewUrl] = useState<string | null>(null);
-  const [isSubmittingPago, setIsSubmittingPago] = useState(false);
+  // Logo selection base64 state (locally saved)
+  const [logoBase64, setLogoBase64] = useState<string>('');
 
-  // Toast Notification
-  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'warning' | 'info' } | null>(null);
+  // Merge online and offline atenciones, sorted chronologically (newest first)
+  const todasAtenciones = React.useMemo(() => {
+    const merged = [...localAtenciones];
+    atenciones.forEach(onlineAt => {
+      if (!merged.some(localAt => localAt.id === onlineAt.id)) {
+        merged.push(onlineAt);
+      }
+    });
+    return merged.sort((a, b) => {
+      const dateTimeA = new Date(`${a.fecha}T${a.hora}`).getTime();
+      const dateTimeB = new Date(`${b.fecha}T${b.hora}`).getTime();
+      return dateTimeB - dateTimeA;
+    });
+  }, [atenciones, localAtenciones]);
 
-  // Modals
-  const [showConfirmModal, setShowConfirmModal] = useState(false);
-  const [confirmPagoData, setConfirmPagoData] = useState<any>(null);
-  const [showDetailModal, setShowDetailModal] = useState(false);
-  const [selectedPagoDetail, setSelectedPagoDetail] = useState<any>(null);
-  const [isDeletingPago, setIsDeletingPago] = useState(false);
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  // Form States
+  const [fecha, setFecha] = useState('');
+  const [hora, setHora] = useState('');
+  const [cedula, setCedula] = useState('');
+  const [nombre, setNombre] = useState('');
+  const [apellido, setApellido] = useState('');
+  const [nuevo, setNuevo] = useState<'Sí' | 'No'>('No');
+  const [edad, setEdad] = useState<string>('');
+  const [sexo, setSexo] = useState<'M' | 'F' | ''>('');
+  const [telefono, setTelefono] = useState('');
+  const [ubicacion, setUbicacion] = useState('');
+  const [residencia, setResidencia] = useState('');
+  const [tipoProfesional, setTipoProfesional] = useState('Médico Ocupacional');
+  const [nombreProfesional, setNombreProfesional] = useState('');
+  const [especialidad, setEspecialidad] = useState('');
+  const [tipoConsulta, setTipoConsulta] = useState('Primera vez');
+  const [categoriaAtencion, setCategoriaAtencion] = useState('');
+  const [motivo, setMotivo] = useState('');
+  const [tipoEvento, setTipoEvento] = useState('Enfermedad Común');
+  const [detalleEvento, setDetalleEvento] = useState('');
 
-  // Dashboard Data caches
-  const [pagosList, setPagosList] = useState<Pago[]>([]);
-  const [isPagosLoading, setIsPagosLoading] = useState(false);
-  const [shareLinkInput, setShareLinkInput] = useState('');
+  // Signos Vitales Form States
+  const [pa, setPa] = useState('');
+  const [pulso, setPulso] = useState('');
+  const [temp, setTemp] = useState('');
+  const [saturacion, setSaturacion] = useState('');
+  const [peso, setPeso] = useState('');
+  const [talla, setTalla] = useState('');
 
-  // Admin section states
-  const [adminStats, setAdminStats] = useState({ totalComercios: 0, totalPagos: 0, pagosHoy: 0 });
-  const [adminComercios, setAdminComercios] = useState<UserProfile[]>([]);
-  const [adminLogs, setAdminLogs] = useState<SystemLog[]>([]);
-  const [isAdminLoading, setIsAdminLoading] = useState(false);
-  const [showActivateMerchantForm, setShowActivateMerchantForm] = useState(false);
-  const [merchantIdToActivate, setMerchantIdToActivate] = useState('');
+  // Diagnóstico y Plan Form States
+  const [hallazgos, setHallazgos] = useState('');
+  const [diagnostico, setDiagnostico] = useState('');
+  const [tratamiento, setTratamiento] = useState('');
+  const [examenes, setExamenes] = useState('');
+  const [reposo, setReposo] = useState<'Sí' | 'No'>('No');
+  const [diasReposo, setDiasReposo] = useState<string>('');
+  const [proxControl, setProxControl] = useState('');
+  const [observaciones, setObservaciones] = useState('');
 
-  // Profile configuration form (merchant view)
-  const [perfName, setPerfName] = useState('');
-  const [perfBanco, setPerfBanco] = useState('');
-  const [perfTelefono, setPerfTelefono] = useState('');
-  const [perfCedula, setPerfCedula] = useState('');
-  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  // Search & Filter States (Historial)
+  const [filtroTexto, setFiltroTexto] = useState('');
+  const [filtroCategoria, setFiltroCategoria] = useState('');
+  const [filtroDesde, setFiltroDesde] = useState('');
+  const [filtroHasta, setFiltroHasta] = useState('');
+  const [selectedAtencionId, setSelectedAtencionId] = useState<string | null>(null);
 
-  // File Upload drag/drop state
-  const [dragActive, setDragActive] = useState(false);
+  // Statistics State
+  const [mesSelector, setMesSelector] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
 
-  // New features: QR Code and Calculator states
-  const [showQrModal, setShowQrModal] = useState(false);
-  const [qrCodeData, setQrCodeData] = useState('');
-  const [showConverter, setShowConverter] = useState(false);
-  const [converterTab, setConverterTab] = useState<'usd' | 'calc'>('usd');
-  const [convUsd, setConvUsd] = useState('');
-  const [convRate, setConvRate] = useState('40.00'); // Default rate for USD to Bs
-  const [calcDisplay, setCalcDisplay] = useState('');
-  const [bcvRates, setBcvRates] = useState<{ usd: number; eur: number; updatedAt: string } | null>(null);
+  // Sequential ID input ref
+  const [numAtencion, setNumAtencion] = useState('LR-2026-0001');
 
-  // QR Importer/Scanner states and refs
-  const [showQrImporter, setShowQrImporter] = useState(false);
-  const [qrScanError, setQrScanError] = useState('');
-  const [showCameraScannerModal, setShowCameraScannerModal] = useState(false);
-  const [isCameraLoading, setIsCameraLoading] = useState(false);
+  // Direct active printable report
+  const [atencionActualParaImprimir, setAtencionActualParaImprimir] = useState<Atencion | null>(null);
+  const [vistaPreviaAtencion, setVistaPreviaAtencion] = useState<Atencion | null>(null);
+  const [printBlobUrl, setPrintBlobUrl] = useState<string | null>(null);
 
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const scanIntervalRef = useRef<any>(null);
+  useEffect(() => {
+    if (vistaPreviaAtencion) {
+      const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Ficha_Medica_${vistaPreviaAtencion.numAtencion}</title>
+  <style>
+    @page {
+      size: letter;
+      margin: 8mm 10mm 8mm 10mm;
+    }
+    @media print {
+      body {
+        margin: 0;
+        padding: 0;
+        background: #ffffff;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .no-print {
+        display: none !important;
+      }
+    }
+    body {
+      font-family: 'Georgia', 'Times New Roman', serif;
+      color: #0f172a;
+      background-color: #ffffff;
+      margin: 0;
+      padding: 10px;
+    }
+    * {
+      box-sizing: border-box;
+    }
+  </style>
+  <script>
+    window.onload = function() {
+      setTimeout(function() {
+        window.focus();
+        window.print();
+      }, 300);
+    };
+  </script>
+</head>
+<body>
+  ${generarFichaImpresionHTML(vistaPreviaAtencion)}
+</body>
+</html>
+      `;
+      const blob = new Blob([html], { type: 'text/html' });
+      const url = URL.createObjectURL(blob);
+      setPrintBlobUrl(url);
+      return () => {
+        URL.revokeObjectURL(url);
+        setPrintBlobUrl(null);
+      };
+    }
+  }, [vistaPreviaAtencion, logoBase64]);
 
-  // Toast helper
-  const triggerToast = (message: string, type: 'success' | 'error' | 'warning' | 'info' = 'info') => {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
+
+  const triggerToast = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
     setToast({ message, type });
   };
 
-  // Close toast automatically
   useEffect(() => {
     if (toast) {
-      const timer = setTimeout(() => {
-        setToast(null);
-      }, 4000);
+      const timer = setTimeout(() => setToast(null), 4000);
       return () => clearTimeout(timer);
     }
   }, [toast]);
 
-  // Fetch real-time BCV exchange rates on load and periodically
+  // Load configuration and init Firebase
   useEffect(() => {
-    const fetchRates = async () => {
-      try {
-        const res = await fetch('/api/bcv-rates');
-        if (res.ok) {
-          const data = await res.json();
-          setBcvRates(data);
-          if (data && data.usd) {
-            setConvRate(data.usd.toString());
-          }
-        }
-      } catch (err) {
-        console.error("Error fetching BCV rates:", err);
-      }
-    };
-    fetchRates();
-    const interval = setInterval(fetchRates, 5 * 60 * 1000); // 5 minutes
-    return () => clearInterval(interval);
-  }, []);
+    let unsubAtenciones: (() => void) | null = null;
+    let unsubLogo: (() => void) | null = null;
 
-  // Initial connection & route check
-  useEffect(() => {
-    const handleInit = async () => {
+    const fetchConfigAndInit = async () => {
       try {
-        setDbStatus({ status: 'connected', text: '✅ Conectado' });
+        const res = await fetch('/api/firebase-config');
+        if (!res.ok) {
+          throw new Error('Config route not found or failed');
+        }
+        const config = await res.json();
+        setFirebaseConfig(config);
+
+        // Initialize Firebase
+        const app = getApps().length === 0 ? initializeApp(config) : getApp();
+        const auth = getAuth(app);
+        const db = config.firestoreDatabaseId ? getFirestore(app, config.firestoreDatabaseId) : getFirestore(app);
+
+        // Try to sign in anonymously (gracefully ignore restricted auth config since DB rules allow unauthenticated access)
+        try {
+          await signInAnonymously(auth);
+        } catch (authErr: any) {
+          console.warn("Firebase Auth sign-in failed (proceeding unauthenticated):", authErr);
+        }
+
+        setDbStatus({ status: 'connected', text: 'Conectado' });
+        setFirebaseInited(true);
+
+        // Sync Atenciones
+        const appId = '6253a467-9881-4b3a-b5de-cce086aa1f45';
+        const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'atenciones');
         
-        // Parse Query parameters
-        const urlParams = new URLSearchParams(window.location.search);
-        const merchant = urlParams.get('merchant');
-        const pago_id = urlParams.get('pago_id');
-
-        // Extract merchant details from URL parameters as fallback (bypasses RLS)
-        const urlName = urlParams.get('name');
-        const urlBanco = urlParams.get('banco');
-        const urlTelefono = urlParams.get('telefono');
-        const urlCedula = urlParams.get('cedula');
-
-        if (merchant) {
-          setMerchantUserId(merchant);
-          setCurrentView('deudor');
-
-          if (urlName || urlBanco || urlTelefono || urlCedula) {
-            setMerchantProfile({
-              id: merchant,
-              full_name: urlName || 'Comercio Registrado',
-              banco: urlBanco || '',
-              telefono: urlTelefono || '',
-              cedula: urlCedula || '',
-              rol: 'comerciante',
-              activo: true,
-              created_at: ''
-            });
-          }
-
-          if (pago_id) {
-            setPagoIdFromUrl(pago_id);
-            checkIfLinkUsed(pago_id);
-          }
-          fetchMerchantDetails(merchant);
-        } else {
-          checkActiveSession();
-        }
-      } catch (e) {
-        console.error("Supabase connect failed:", e);
-        setDbStatus({ status: 'error', text: '❌ Error de conexión' });
-        triggerToast("Error de conexión al servidor", "error");
-      }
-    };
-
-    handleInit();
-
-    // Setup network status listeners
-    const goOnline = () => {
-      setDbStatus({ status: 'connected', text: '📶 Conectado' });
-      triggerToast("Conexión de red restablecida", "success");
-    };
-    const goOffline = () => {
-      setDbStatus({ status: 'error', text: '⚠️ Sin conexión' });
-      triggerToast("Se perdió la conexión a internet", "error");
-    };
-
-    window.addEventListener('online', goOnline);
-    window.addEventListener('offline', goOffline);
-
-    return () => {
-      window.removeEventListener('online', goOnline);
-      window.removeEventListener('offline', goOffline);
-    };
-  }, []);
-
-  // Check link uniqueness
-  const checkIfLinkUsed = async (pagoId: string) => {
-    try {
-      const { data, error } = await supabase
-        .from('pagos')
-        .select('id')
-        .eq('pago_id', pagoId)
-        .maybeSingle();
-
-      if (data) {
-        setIsLinkUsed(true);
-        triggerToast("Este enlace de cobro ya fue utilizado", "warning");
-      }
-    } catch (e) {
-      console.log("Check link status error:", e);
-    }
-  };
-
-  // Get merchant profile for client view
-  const fetchMerchantDetails = async (uid: string) => {
-    try {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', uid)
-        .maybeSingle();
-
-      if (error || !data) {
-        console.log("Merchant profile not found or read-restricted via RLS. Falling back to URL parameters.");
-        return;
-      }
-      setMerchantProfile(data);
-    } catch (err) {
-      console.error("Error loading merchant details from DB:", err);
-    }
-  };
-
-  // Check logged in user
-  const checkActiveSession = async () => {
-    try {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session && session.user) {
-        setSessionUser(session.user);
-        await loadUserProfile(session.user);
-        setCurrentView('dashboard');
-      } else {
-        setCurrentView('auth');
-      }
-    } catch (e) {
-      setCurrentView('auth');
-    }
-  };
-
-  // Get profile data & role
-  const loadUserProfile = async (user: any) => {
-    try {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', user.id)
-        .maybeSingle();
-
-      if (data) {
-        setUserProfile(data);
-        setPerfName(data.full_name || '');
-        setPerfBanco(data.banco || '');
-        setPerfTelefono(data.telefono || '');
-        setPerfCedula(data.cedula || '');
-
-        // Generate sharing link
-        const currentCleanUrl = window.location.href.split('?')[0];
-        const randomPagoId = crypto.randomUUID ? crypto.randomUUID() : Date.now().toString();
-        const params = new URLSearchParams({
-          merchant: user.id,
-          pago_id: randomPagoId,
-          name: data.full_name || '',
-          banco: data.banco || '',
-          telefono: data.telefono || '',
-          cedula: data.cedula || ''
-        });
-        setShareLinkInput(`${currentCleanUrl}?${params.toString()}`);
-
-        // Load payments feed
-        fetchMerchantPayments(user.id);
-      }
-    } catch (e) {
-      console.error("Error reading profile:", e);
-    }
-  };
-
-  // Fetch payments for current merchant
-  const fetchMerchantPayments = async (uid: string) => {
-    setIsPagosLoading(true);
-    try {
-      const { data, error } = await supabase
-        .from('pagos')
-        .select('*')
-        .eq('user_id', uid)
-        .order('fecha_registro', { ascending: false });
-
-      if (error) throw error;
-      setPagosList(data || []);
-    } catch (e: any) {
-      console.error("Error retrieving payments:", e);
-      triggerToast("Error al cargar el historial de pagos", "error");
-    } finally {
-      setIsPagosLoading(false);
-    }
-  };
-
-  // Copy utility
-  const copyToClipboard = (text: string, key: string) => {
-    navigator.clipboard.writeText(text).then(() => {
-      setCopiedStates(prev => ({ ...prev, [key]: true }));
-      triggerToast("✅ Copiado exitosamente", "success");
-      setTimeout(() => {
-        setCopiedStates(prev => ({ ...prev, [key]: false }));
-      }, 2000);
-    }).catch(() => {
-      triggerToast("⚠️ No se pudo copiar automáticamente", "warning");
-    });
-  };
-
-  // Calculator engine helper
-  const handleCalcBtn = (value: string) => {
-    if (value === 'C') {
-      setCalcDisplay('');
-    } else if (value === 'back') {
-      setCalcDisplay(prev => prev.slice(0, -1));
-    } else if (value === '=') {
-      try {
-        const sanitized = calcDisplay.replace(/[^0-9+\-*/.]/g, '');
-        if (!sanitized) return;
-        // eslint-disable-next-line no-eval
-        const result = eval(sanitized);
-        if (result !== undefined && !isNaN(result)) {
-          setCalcDisplay(Number(result.toFixed(2)).toString());
-        }
-      } catch (err) {
-        setCalcDisplay('Error');
-      }
-    } else {
-      if (calcDisplay === 'Error') {
-        setCalcDisplay(value);
-      } else {
-        setCalcDisplay(prev => prev + value);
-      }
-    }
-  };
-
-  // Helper to apply conversions directly to the active amount field
-  const applyConvertedAmount = (amount: string) => {
-    if (!amount || isNaN(parseFloat(amount))) {
-      triggerToast("⚠️ Ingresa un monto numérico válido", "warning");
-      return;
-    }
-    setClientMonto(parseFloat(amount).toFixed(2));
-    triggerToast(`💰 Monto de ${parseFloat(amount).toFixed(2)} Bs aplicado correctamente`, "success");
-    setShowConverter(false);
-  };
-
-  // Auth Submit Action
-  const handleAuthSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!authEmail.trim() || !authPassword.trim()) {
-      triggerToast("⚠️ Completa todos los campos del formulario", "warning");
-      return;
-    }
-    if (isRegisterMode && !authName.trim()) {
-      triggerToast("⚠️ Ingresa el nombre de tu empresa", "warning");
-      return;
-    }
-
-    setAuthLoading(true);
-    try {
-      if (isRegisterMode) {
-        const { data, error } = await supabase.auth.signUp({
-          email: authEmail,
-          password: authPassword,
-          options: {
-            data: { full_name: authName }
-          }
-        });
-
-        if (error) throw error;
-        if (data && data.user) {
-          // Upsert profile
-          await supabase.from('profiles').upsert({
-            id: data.user.id,
-            full_name: authName,
-            rol: 'comerciante',
-            activo: true,
-            created_at: new Date().toISOString()
+        unsubAtenciones = onSnapshot(colRef, (querySnapshot) => {
+          const list: Atencion[] = [];
+          querySnapshot.forEach((doc) => {
+            list.push({ id: doc.id, ...doc.data() } as Atencion);
           });
 
-          triggerToast("✅ ¡Registro exitoso! Por favor inicia sesión", "success");
-          setIsRegisterMode(false);
-          setAuthPassword('');
-        }
-      } else {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email: authEmail,
-          password: authPassword
+          // Sort chronologically in memory (newest first)
+          list.sort((a, b) => {
+            const dateTimeA = new Date(`${a.fecha}T${a.hora}`).getTime();
+            const dateTimeB = new Date(`${b.fecha}T${b.hora}`).getTime();
+            return dateTimeB - dateTimeA;
+          });
+
+          setAtenciones(list);
+        }, (err) => {
+          console.error("Firestore snapshot sync error:", err);
+          triggerToast("Error al sincronizar datos con la nube", "error");
+          try {
+            handleFirestoreError(err, OperationType.GET, `artifacts/6253a467-9881-4b3a-b5de-cce086aa1f45/public/data/atenciones`);
+          } catch (e) {
+            // Error logged as compliant JSON
+          }
         });
 
-        if (error) throw error;
-        if (data && data.user) {
-          setSessionUser(data.user);
-          await loadUserProfile(data.user);
-          setCurrentView('dashboard');
-          triggerToast(`✅ Sesión iniciada correctamente`, "success");
-        }
-      }
-    } catch (err: any) {
-      let msg = err.message || "Error de autenticación";
-      if (msg.includes('email not confirmed')) {
-        msg = "📧 Revisa tu correo para confirmar tu cuenta.";
-      } else if (msg.includes('Invalid login credentials')) {
-        msg = "🔐 Credenciales inválidas. Verifica tu correo y contraseña.";
-      } else if (msg.includes('User already registered')) {
-        msg = "👤 Este correo ya se encuentra registrado.";
-      }
-      triggerToast("❌ " + msg, "error");
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  // Logout
-  const handleLogout = async () => {
-    await supabase.auth.signOut();
-    setSessionUser(null);
-    setUserProfile(null);
-    setAuthPassword('');
-    setCurrentView('auth');
-    triggerToast("👋 Sesión cerrada correctamente", "info");
-  };
-
-  // Generate new dynamic single use link
-  const handleRegenerateLink = () => {
-    if (!sessionUser) return;
-    const currentCleanUrl = window.location.href.split('?')[0];
-    const randomPagoId = crypto.randomUUID ? crypto.randomUUID() : Date.now().toString() + Math.random().toString(36).substring(2, 7);
-    const params = new URLSearchParams({
-      merchant: sessionUser.id,
-      pago_id: randomPagoId,
-      name: userProfile?.full_name || perfName || '',
-      banco: userProfile?.banco || perfBanco || '',
-      telefono: userProfile?.telefono || perfTelefono || '',
-      cedula: userProfile?.cedula || perfCedula || ''
-    });
-    setShareLinkInput(`${currentCleanUrl}?${params.toString()}`);
-    triggerToast("🔄 Nuevo enlace de cobro de un solo uso generado", "success");
-  };
-
-  // --- QR CODE SCAN & UPLOAD HELPERS FOR PROFILE SETUP ---
-
-  // Stop camera streaming and clean up
-  const stopCameraScanning = () => {
-    if (scanIntervalRef.current) {
-      clearInterval(scanIntervalRef.current);
-      scanIntervalRef.current = null;
-    }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(track => track.stop());
-      streamRef.current = null;
-    }
-    setShowCameraScannerModal(false);
-    setIsCameraLoading(false);
-  };
-
-  // Process decoded QR text
-  const processDecodedQrText = (text: string): boolean => {
-    const parsed = parsePagoMovilQr(text);
-    if (parsed) {
-      if (parsed.banco) setPerfBanco(parsed.banco);
-      if (parsed.telefono) setPerfTelefono(parsed.telefono);
-      if (parsed.cedula) setPerfCedula(parsed.cedula);
-      
-      triggerToast("🎯 ¡Pago Móvil importado con éxito! Banco, teléfono y cédula completados.", "success");
-      setQrScanError('');
-      return true;
-    }
-    return false;
-  };
-
-  // Handle uploaded QR image file
-  const handleQrFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setQrScanError('');
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          setQrScanError('No se pudo inicializar el motor de renderizado de imagen.');
-          return;
-        }
-
-        canvas.width = img.width;
-        canvas.height = img.height;
-        ctx.drawImage(img, 0, 0, img.width, img.height);
-        
-        try {
-          const imageData = ctx.getImageData(0, 0, img.width, img.height);
-          const code = jsQR(imageData.data, imageData.width, imageData.height);
-          
-          if (code && code.data) {
-            console.log("Decoded QR data:", code.data);
-            const success = processDecodedQrText(code.data);
-            if (!success) {
-              setQrScanError('El código QR no parece contener un formato de Pago Móvil válido o reconocible.');
-              triggerToast("⚠️ Formato de Pago Móvil no reconocido en el QR", "warning");
-            }
-          } else {
-            setQrScanError('No se pudo encontrar un código QR en la imagen. Intenta con otra foto más clara.');
-            triggerToast("⚠️ No se detectó ningún código QR en la imagen", "warning");
+        // Sync Logo Customization
+        const logoDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'logo');
+        unsubLogo = onSnapshot(logoDocRef, (docSnap) => {
+          if (docSnap.exists() && docSnap.data().base64) {
+            const b64 = docSnap.data().base64;
+            localStorage.setItem('rosaliera_logo_base64', b64);
+            setLogoBase64(b64);
           }
-        } catch (error) {
-          console.error("Error decoding image:", error);
-          setQrScanError('Error procesando la imagen. Asegúrate de subir un archivo de imagen válido.');
-        }
-      };
-      img.src = event.target?.result as string;
+        }, (err) => {
+          console.warn("Logo sync warning:", err);
+          try {
+            handleFirestoreError(err, OperationType.GET, `artifacts/6253a467-9881-4b3a-b5de-cce086aa1f45/public/data/config/logo`);
+          } catch (e) {
+            // Error logged as compliant JSON
+          }
+        });
+
+      } catch (err: any) {
+        console.error("Firebase startup error:", err);
+        setDbStatus({ status: 'error', text: 'Sin conexión a la nube' });
+        triggerToast("Iniciado en modo sin conexión (datos guardados localmente)", "info");
+        setFirebaseInited(true);
+      }
     };
-    reader.readAsDataURL(file);
-    // Reset file input
-    e.target.value = '';
-  };
 
-  // Start live camera QR scanning
-  const startCameraScanning = async () => {
-    setQrScanError('');
-    setIsCameraLoading(true);
-    setShowCameraScannerModal(true);
+    fetchConfigAndInit();
 
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' }
-      });
-      
-      streamRef.current = stream;
-      setIsCameraLoading(false);
+    // Set Default DateTime
+    const hoy = new Date();
+    setFecha(hoy.toISOString().split('T')[0]);
+    setHora(hoy.toTimeString().substring(0, 5));
+    setMesSelector(hoy.toISOString().substring(0, 7));
 
-      // We need to wait a tiny bit for the modal and video element to render
-      setTimeout(() => {
-        const video = videoRef.current;
-        if (!video) {
-          stopCameraScanning();
-          setQrScanError('Error al iniciar el componente de video de la cámara.');
-          return;
-        }
-
-        video.srcObject = stream;
-        video.setAttribute('playsinline', 'true'); // Required for iOS
-        video.play();
-
-        // Start scanning interval
-        const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d');
-
-        scanIntervalRef.current = setInterval(() => {
-          if (!video || video.paused || video.ended) return;
-          if (!ctx) return;
-
-          // Check if video is ready
-          if (video.videoWidth > 0 && video.videoHeight > 0) {
-            canvas.width = video.videoWidth;
-            canvas.height = video.videoHeight;
-            ctx.drawImage(video, 0, 0, video.videoWidth, video.videoHeight);
-            
-            try {
-              const imageData = ctx.getImageData(0, 0, video.videoWidth, video.videoHeight);
-              const code = jsQR(imageData.data, imageData.width, imageData.height);
-              
-              if (code && code.data) {
-                console.log("Live QR Code Scanned:", code.data);
-                const success = processDecodedQrText(code.data);
-                if (success) {
-                  stopCameraScanning();
-                }
-              }
-            } catch (err) {
-              // Ignore canvas extraction errors during transient states
-            }
-          }
-        }, 300); // Scan every 300ms
-      }, 500);
-
-    } catch (err: any) {
-      console.error("Error accessing camera:", err);
-      setIsCameraLoading(false);
-      setShowCameraScannerModal(false);
-      
-      let errorMsg = 'No se pudo acceder a la cámara. ';
-      if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
-        errorMsg += 'Por favor otorga permisos de cámara a la aplicación.';
-      } else {
-        errorMsg += 'Verifica que tu dispositivo tenga cámara y no esté en uso por otra app.';
-      }
-      setQrScanError(errorMsg);
-      triggerToast(`⚠️ ${errorMsg}`, "error");
+    // Load logo fallback local
+    const savedLocalLogo = localStorage.getItem('rosaliera_logo_base64');
+    if (savedLocalLogo) {
+      setLogoBase64(savedLocalLogo);
     }
-  };
 
-  // Clean up streams on unmount
-  useEffect(() => {
-    return () => {
-      if (scanIntervalRef.current) clearInterval(scanIntervalRef.current);
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach(track => track.stop());
+    // Load local atenciones from local storage
+    const savedLocals = localStorage.getItem('rosaliera_local_atenciones');
+    if (savedLocals) {
+      try {
+        setLocalAtenciones(JSON.parse(savedLocals));
+      } catch (e) {
+        console.error("Error parsing local atenciones:", e);
       }
+    }
+
+    return () => {
+      if (unsubAtenciones) unsubAtenciones();
+      if (unsubLogo) unsubLogo();
     };
   }, []);
 
-  // Save Merchant Profile
-  const handleSaveProfile = async () => {
-    if (!sessionUser) return;
-    if (!perfName.trim()) {
-      triggerToast("⚠️ El nombre o empresa es obligatorio", "warning");
-      return;
-    }
+  // Set Next Sequence ID automatically
+  useEffect(() => {
+    if (editandoId) return;
+    const total = todasAtenciones.length;
+    const nuevoCorrelativo = String(total + 1).padStart(4, '0');
+    const año = new Date().getFullYear();
+    setNumAtencion(`LR-${año}-${nuevoCorrelativo}`);
+  }, [todasAtenciones, editandoId]);
 
-    setIsSavingProfile(true);
-    try {
-      const { error } = await supabase.from('profiles').upsert({
-        id: sessionUser.id,
-        full_name: perfName.trim(),
-        banco: perfBanco.trim() || null,
-        telefono: perfTelefono.trim() || null,
-        cedula: perfCedula.trim() || null
-      });
+  // Auto-sync local records to Firebase once connected
+  useEffect(() => {
+    if (dbStatus.status === 'connected' && localAtenciones.length > 0 && firebaseInited && firebaseConfig) {
+      const syncLocalAtenciones = async () => {
+        try {
+          const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+          const db = firebaseConfig?.firestoreDatabaseId ? getFirestore(app, firebaseConfig.firestoreDatabaseId) : getFirestore(app);
+          const appId = '6253a467-9881-4b3a-b5de-cce086aa1f45';
+          const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'atenciones');
 
-      if (error) throw error;
-      triggerToast("✅ Datos de Pago Móvil actualizados correctamente", "success");
-      await loadUserProfile(sessionUser);
-      setDashboardTab('cobros');
-    } catch (e: any) {
-      triggerToast("❌ Error al guardar perfil: " + e.message, "error");
-    } finally {
-      setIsSavingProfile(false);
-    }
-  };
+          triggerToast(`Sincronizando ${localAtenciones.length} registros locales con la nube...`, "info");
 
-  // Handle image drag/drop and selection
-  const handleDrag = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (e.type === "dragenter" || e.type === "dragover") {
-      setDragActive(true);
-    } else if (e.type === "dragleave") {
-      setDragActive(false);
-    }
-  };
+          for (const localAt of localAtenciones) {
+            const { id, ...cleanData } = localAt;
+            try {
+              await addDoc(colRef, cleanData);
+            } catch (err) {
+              handleFirestoreError(err, OperationType.CREATE, `artifacts/6253a467-9881-4b3a-b5de-cce086aa1f45/public/data/atenciones`);
+            }
+          }
 
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setDragActive(false);
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      processFile(e.dataTransfer.files[0]);
-    }
-  };
+          setLocalAtenciones([]);
+          localStorage.removeItem('rosaliera_local_atenciones');
+          triggerToast("¡Registros locales sincronizados con éxito en la nube!", "success");
+        } catch (err) {
+          console.error("Auto-sync error:", err);
+        }
+      };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      processFile(e.target.files[0]);
+      // Small delay of 3 seconds to ensure connection is fully established and stable
+      const timer = setTimeout(() => {
+        syncLocalAtenciones();
+      }, 3000);
+      return () => clearTimeout(timer);
     }
-  };
+  }, [dbStatus.status, localAtenciones, firebaseInited, firebaseConfig]);
 
-  const processFile = (file: File) => {
-    if (!file.type.startsWith('image/')) {
-      triggerToast("⚠️ El archivo debe ser una imagen válida", "warning");
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      triggerToast("⚠️ La imagen excede el límite de 5MB", "warning");
-      return;
-    }
-    setClientFile(file);
+  // Upload Logo
+  const handleLogoFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
     const reader = new FileReader();
-    reader.onload = (event) => {
-      setClientPreviewUrl(event.target?.result as string);
+    reader.onload = async (e) => {
+      const base64Data = e.target?.result as string;
+      localStorage.setItem('rosaliera_logo_base64', base64Data);
+      setLogoBase64(base64Data);
+
+      // Sychronize online
+      try {
+        const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+        const db = firebaseConfig?.firestoreDatabaseId ? getFirestore(app, firebaseConfig.firestoreDatabaseId) : getFirestore(app);
+        const appId = '6253a467-9881-4b3a-b5de-cce086aa1f45';
+        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'config', 'logo'), { base64: base64Data });
+        triggerToast("Logo de empresa actualizado en la nube", "success");
+      } catch (err) {
+        console.warn("Logo failed to save online:", err);
+        triggerToast("Logo guardado localmente", "info");
+        try {
+          handleFirestoreError(err, OperationType.WRITE, `artifacts/6253a467-9881-4b3a-b5de-cce086aa1f45/public/data/config/logo`);
+        } catch (e) {
+          // Error logged as compliant JSON
+        }
+      }
     };
     reader.readAsDataURL(file);
   };
 
-  const removeSelectedFile = () => {
-    setClientFile(null);
-    setClientPreviewUrl(null);
-  };
+  // Image compressor down below 120KB for document embedding
+  const compressImage = (file: File): Promise<string> => {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.readAsDataURL(file);
+      reader.onload = (event) => {
+        const img = new Image();
+        img.src = event.target?.result as string;
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const MAX_WIDTH = 500;
+          const MAX_HEIGHT = 500;
+          let width = img.width;
+          let height = img.height;
 
-  // Submit payment from client
-  const handleClientSubmitPago = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isLinkUsed) {
-      triggerToast("🔒 Este link de cobro ya fue procesado", "warning");
-      return;
-    }
-    if (!clientName.trim() || !clientConcept.trim() || !clientMonto.trim() || !clientReferencia.trim()) {
-      triggerToast("⚠️ Completa todos los campos obligatorios", "warning");
-      return;
-    }
-    if (parseFloat(clientMonto) <= 0 || isNaN(parseFloat(clientMonto))) {
-      triggerToast("⚠️ Ingresa un monto de pago válido", "warning");
-      return;
-    }
-    if (clientReferencia.length < 4) {
-      triggerToast("⚠️ Introduce los últimos dígitos válidos de referencia", "warning");
-      return;
-    }
-    if (!clientFile) {
-      triggerToast("📸 Por favor adjunta el capture o comprobante de pago", "warning");
-      return;
-    }
-
-    setIsSubmittingPago(true);
-    try {
-      let uploadedImageUrl = '';
-      const fileExt = clientFile.name.split('.').pop();
-      const uniqueFileName = `${Date.now()}_${Math.random().toString(36).substring(2, 11)}.${fileExt}`;
-      const filePath = `captures/${uniqueFileName}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from('captures')
-        .upload(filePath, clientFile);
-
-      if (!uploadError) {
-        const { data: { publicUrl } } = supabase.storage
-          .from('captures')
-          .getPublicUrl(filePath);
-        uploadedImageUrl = publicUrl;
-      } else {
-        console.warn("Storage upload failed, attempting DB submission without secure storage proxy:", uploadError);
-      }
-
-      const { error: insertError } = await supabase.from('pagos').insert([{
-        user_id: merchantUserId,
-        nombre: clientName.trim(),
-        concepto: clientConcept.trim(),
-        monto: parseFloat(clientMonto),
-        referencia: clientReferencia.trim(),
-        url_imagen: uploadedImageUrl || null,
-        fecha_registro: new Date().toISOString(),
-        pago_id: pagoIdFromUrl || null
-      }]);
-
-      if (insertError) throw insertError;
-
-      setIsLinkUsed(true);
-      const transactionData = {
-        nombre: clientName.trim(),
-        concepto: clientConcept.trim(),
-        monto: clientMonto,
-        referencia: clientReferencia.trim(),
-        url_imagen: uploadedImageUrl
-      };
-
-      setConfirmPagoData(transactionData);
-      setShowConfirmModal(true);
-
-      // Reset form fields
-      setClientName('');
-      setClientConcept('');
-      setClientMonto('');
-      setClientReferencia('');
-      removeSelectedFile();
-      triggerToast("✅ Pago notificado exitosamente al comercio", "success");
-
-    } catch (err: any) {
-      console.error("Submission failed:", err);
-      triggerToast("❌ Error al procesar pago: " + (err.message || "Inténtalo de nuevo"), "error");
-    } finally {
-      setIsSubmittingPago(false);
-    }
-  };
-
-  // Download printable txt receipt from modal
-  const handleDownloadTxtReceipt = (data: any) => {
-    if (!data) return;
-    const dateStr = new Date().toLocaleString('es-VE');
-    const border = "═".repeat(42);
-    const content = `
-╔${border}╗
-║                                          ║
-║               COMPROBANTE                ║
-║                 DE PAGO                  ║
-║                                          ║
-╠${border}╣
-║                                          ║
-║  Cliente:    ${data.nombre.padEnd(28)}║
-║  Concepto:   ${data.concepto.padEnd(28)}║
-║  Monto:      ${(data.monto + " Bs").padEnd(28)}║
-║  Referencia: ${data.referencia.padEnd(28)}║
-║  Fecha:      ${dateStr.padEnd(28)}║
-║                                          ║
-║  Estado:     ✅ PAGO REGISTRADO          ║
-║                                          ║
-╚${border}╝
-Asistente PagoYa | Notificaciones Rápidas
-`;
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-    saveAs(blob, `Comprobante_Pago_${data.referencia || Date.now()}.txt`);
-    triggerToast("📥 Comprobante descargado", "success");
-  };
-
-  // Export merchant payments to stylized Excel
-  const handleExportMerchantExcel = async () => {
-    if (pagosList.length === 0) {
-      triggerToast("⚠️ No hay transacciones registradas para exportar", "warning");
-      return;
-    }
-
-    triggerToast("⏳ Generando reporte de Excel...", "info");
-
-    try {
-      const workbook = new ExcelJS.Workbook();
-      const worksheet = workbook.addWorksheet('Mis Cobros', { views: [{ showGridLines: true }] });
-
-      // Title block
-      worksheet.mergeCells('A1:F1');
-      worksheet.mergeCells('A2:F2');
-      worksheet.mergeCells('A3:F3');
-
-      const titleCell = worksheet.getCell('A1');
-      titleCell.value = 'PAGOYA - CONTROL DE PAGO MÓVIL';
-      titleCell.font = { name: 'Segoe UI', size: 16, bold: true, color: { argb: '114E5B' } };
-      titleCell.alignment = { vertical: 'middle', horizontal: 'left' };
-
-      const subtitleCell = worksheet.getCell('A2');
-      subtitleCell.value = 'Reporte Detallado de Cobros Recibidos';
-      subtitleCell.font = { name: 'Segoe UI', size: 11, italic: true, color: { argb: '64748B' } };
-      subtitleCell.alignment = { vertical: 'middle', horizontal: 'left' };
-
-      const metaCell = worksheet.getCell('A3');
-      const merchantName = userProfile?.full_name || 'Comercio';
-      const telefono = userProfile?.telefono || 'N/A';
-      metaCell.value = `Comercio: ${merchantName} (${telefono}) | Generado: ${new Date().toLocaleString('es-VE')} | Total: ${pagosList.length} registros`;
-      metaCell.font = { name: 'Segoe UI', size: 9, color: { argb: '475569' } };
-      metaCell.alignment = { vertical: 'middle', horizontal: 'left' };
-
-      // Empty spacer row 4
-      worksheet.addRow([]);
-
-      // Headers row 5
-      const headerRowIndex = 5;
-      const headers = ['Fecha y Hora', 'Cliente / Pagador', 'Concepto del Pago', 'Monto', 'Referencia', 'ID de Cobro'];
-      
-      const headerRow = worksheet.getRow(headerRowIndex);
-      headerRow.height = 28;
-
-      headers.forEach((h, i) => {
-        const cell = headerRow.getCell(i + 1);
-        cell.value = h;
-        cell.font = { name: 'Segoe UI', size: 11, bold: true, color: { argb: 'FFFFFF' } };
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '1B8296' } }; // PagoYa brand teal color
-        cell.alignment = { vertical: 'middle', horizontal: i === 3 ? 'right' : 'center' };
-        cell.border = {
-          top: { style: 'medium', color: { argb: '0F4551' } },
-          bottom: { style: 'medium', color: { argb: '0F4551' } },
-          left: { style: 'thin', color: { argb: '0F4551' } },
-          right: { style: 'thin', color: { argb: '0F4551' } }
-        };
-      });
-
-      // Populate data rows starting from row 6
-      pagosList.forEach((pago, idx) => {
-        const row = worksheet.addRow([
-          pago.fecha_registro ? new Date(pago.fecha_registro).toLocaleString('es-VE') : 'Reciente',
-          pago.nombre || 'Anónimo',
-          pago.concepto || 'Sin concepto',
-          parseFloat(pago.monto.toString()) || 0,
-          pago.referencia || '0000',
-          pago.pago_id || 'N/A'
-        ]);
-
-        const rIndex = headerRowIndex + 1 + idx;
-        const currentRow = worksheet.getRow(rIndex);
-        currentRow.height = 22;
-
-        const isOdd = idx % 2 === 1;
-        const rowBgColor = isOdd ? 'F8FAFC' : 'FFFFFF'; // Slate-50 for zebra stripes, white for even rows
-
-        for (let colIdx = 1; colIdx <= 6; colIdx++) {
-          const cell = currentRow.getCell(colIdx);
-          
-          // Background fill (zebra striping)
-          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: rowBgColor } };
-          
-          // Fonts
-          if (colIdx === 4) {
-            // Highlight the amount column to make it easily recognizable
-            cell.font = { name: 'Segoe UI', size: 10, bold: true, color: { argb: '0F5B66' } };
+          if (width > height) {
+            if (width > MAX_WIDTH) {
+              height *= MAX_WIDTH / width;
+              width = MAX_WIDTH;
+            }
           } else {
-            cell.font = { name: 'Segoe UI', size: 10, color: { argb: '334155' } };
-          }
-
-          // Alignment
-          if (colIdx === 4) {
-            cell.alignment = { vertical: 'middle', horizontal: 'right' };
-          } else if (colIdx === 1 || colIdx === 5 || colIdx === 6) {
-            cell.alignment = { vertical: 'middle', horizontal: 'center' };
-          } else {
-            cell.alignment = { vertical: 'middle', horizontal: 'left' };
-          }
-
-          // Borders
-          cell.border = {
-            top: { style: 'thin', color: { argb: 'E2E8F0' } },
-            bottom: { style: 'thin', color: { argb: 'E2E8F0' } },
-            left: { style: 'thin', color: { argb: 'E2E8F0' } },
-            right: { style: 'thin', color: { argb: 'E2E8F0' } }
-          };
-        }
-
-        // Apply formatting
-        currentRow.getCell(4).numFmt = '#,##0.00 "Bs"';
-        currentRow.getCell(5).numFmt = '@';
-        currentRow.getCell(6).numFmt = '@';
-      });
-
-      // Auto-fit Column Widths (ignoring title row merges so column calculation is clean)
-      const baseWidths = [22, 28, 38, 18, 16, 22]; // Default safe widths
-      for (let colIdx = 1; colIdx <= 6; colIdx++) {
-        const col = worksheet.getColumn(colIdx);
-        let maxValLen = baseWidths[colIdx - 1];
-        
-        // Calculate length based on data rows (row 5 onwards)
-        for (let rowIdx = 5; rowIdx <= headerRowIndex + pagosList.length; rowIdx++) {
-          const cellVal = worksheet.getRow(rowIdx).getCell(colIdx).value;
-          if (cellVal) {
-            const formattedVal = cellVal.toString();
-            if (formattedVal.length > maxValLen) {
-              maxValLen = formattedVal.length;
+            if (height > MAX_HEIGHT) {
+              width *= MAX_HEIGHT / height;
+              height = MAX_HEIGHT;
             }
           }
-        }
-        col.width = Math.min(maxValLen + 4, 50); // limit to max width of 50 for safety
-      }
 
-      const buffer = await workbook.xlsx.writeBuffer();
-      const dateString = new Date().toISOString().slice(0, 10);
-      saveAs(new Blob([buffer]), `PagoYa_MisCobros_${dateString}.xlsx`);
-      triggerToast("✅ Reporte Excel descargado con éxito", "success");
-    } catch (e) {
-      console.error("Excel generation error:", e);
-      triggerToast("❌ No se pudo exportar el archivo", "error");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx?.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL('image/jpeg', 0.7));
+        };
+      };
+    });
+  };
+
+  // Select images
+  const handleImagenesSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []) as File[];
+    if (imagenesTemp.length + files.length > 5) {
+      triggerToast("Solo se permiten hasta 5 imágenes adjuntas", "error");
+      return;
+    }
+    for (const file of files) {
+      if (!file.type.match('image/jpeg') && !file.type.match('image/png')) {
+        triggerToast(`Formato no compatible: ${file.name}`, "error");
+        continue;
+      }
+      const base64Str = await compressImage(file);
+      const previewURL = URL.createObjectURL(file);
+      setImagenesTemp(prev => [...prev, { previewURL, base64: base64Str }]);
     }
   };
 
-  // Open detailed payment modal
-  const handleOpenPagoDetail = (pago: Pago) => {
-    setSelectedPagoDetail(pago);
-    setShowDeleteConfirm(false);
-    setShowDetailModal(true);
+  const removeImagenTemp = (idx: number) => {
+    URL.revokeObjectURL(imagenesTemp[idx].previewURL);
+    setImagenesTemp(prev => prev.filter((_, i) => i !== idx));
   };
 
-  // Delete payment record
-  const handleDeletePago = async (pago: Pago) => {
-    setIsDeletingPago(true);
-    try {
-      const { error } = await supabase
-        .from('pagos')
-        .delete()
-        .eq('id', pago.id);
+  // Reset Form Fields Helper
+  const resetForm = () => {
+    setCedula('');
+    setNombre('');
+    setApellido('');
+    setNuevo('No');
+    setEdad('');
+    setSexo('');
+    setTelefono('');
+    setUbicacion('');
+    setResidencia('');
+    setMotivo('');
+    setTipoEvento('Enfermedad Común');
+    setDetalleEvento('');
+    setPa('');
+    setPulso('');
+    setTemp('');
+    setSaturacion('');
+    setPeso('');
+    setTalla('');
+    setHallazgos('');
+    setDiagnostico('');
+    setTratamiento('');
+    setExamenes('');
+    setReposo('No');
+    setDiasReposo('');
+    setProxControl('');
+    setObservaciones('');
+    setImagenesTemp([]);
 
-      if (error) throw error;
+    const hoy = new Date();
+    setFecha(hoy.toISOString().split('T')[0]);
+    setHora(hoy.toTimeString().substring(0, 5));
+  };
 
-      triggerToast("✅ Registro de pago eliminado correctamente", "success");
-      
-      // Close modal
-      setShowDetailModal(false);
-      setSelectedPagoDetail(null);
-      setShowDeleteConfirm(false);
-
-      // Refresh data lists
-      if (sessionUser) {
-        await fetchMerchantPayments(sessionUser.id);
-      }
-      if (userProfile?.rol === 'admin') {
-        await handleLoadAdminPanel();
-      }
-    } catch (err: any) {
-      triggerToast("❌ Error al eliminar pago: " + err.message, "error");
-    } finally {
-      setIsDeletingPago(false);
+  // Submit / Save form
+  const handleFormSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!diagnostico) {
+      triggerToast("El diagnóstico médico es un campo requerido", "error");
+      return;
     }
-  };
-
-  // Load Admin stats and entities
-  const handleLoadAdminPanel = async () => {
-    setIsAdminLoading(true);
-    try {
-      // 1. Total merchants count
-      const { count: totalComercios } = await supabase
-        .from('profiles')
-        .select('*', { count: 'exact', head: true })
-        .eq('rol', 'comerciante');
-
-      // 2. Total payments
-      const { count: totalPagos } = await supabase
-        .from('pagos')
-        .select('*', { count: 'exact', head: true });
-
-      // 3. Payments registered today
-      const startOfToday = new Date();
-      startOfToday.setHours(0, 0, 0, 0);
-      const { count: pagosHoy } = await supabase
-        .from('pagos')
-        .select('*', { count: 'exact', head: true })
-        .gte('fecha_registro', startOfToday.toISOString());
-
-      setAdminStats({
-        totalComercios: totalComercios || 0,
-        totalPagos: totalPagos || 0,
-        pagosHoy: pagosHoy || 0
-      });
-
-      // 4. Merchants list
-      const { data: merchants, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('rol', 'comerciante')
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-      setAdminComercios(merchants || []);
-
-      // Mock Logs
-      setAdminLogs([
-        { id: '1', text: '✅ Base de datos conectada correctamente.', timestamp: new Date().toLocaleTimeString(), type: 'success' },
-        { id: '2', text: `📊 ${totalComercios || 0} comercios activos encontrados.`, timestamp: new Date().toLocaleTimeString(), type: 'info' },
-        { id: '3', text: `💸 Historial con ${totalPagos || 0} transacciones cargadas.`, timestamp: new Date().toLocaleTimeString(), type: 'info' },
-        { id: '4', text: `⚡ Enlaces dinámicos listos para transacciones.`, timestamp: new Date().toLocaleTimeString(), type: 'info' }
-      ]);
-
-    } catch (e: any) {
-      console.error("Admin portal load error:", e);
-      triggerToast("Error al cargar panel de administración", "error");
-    } finally {
-      setIsAdminLoading(false);
+    if (!categoriaAtencion) {
+      triggerToast("Debe clasificar la patología/atención", "error");
+      return;
     }
-  };
 
-  // Toggle activation of merchant
-  const handleToggleMerchantActive = async (mid: string, currentActive: boolean, forceStatus?: boolean) => {
-    const targetActive = forceStatus !== undefined ? forceStatus : !currentActive;
+    const signs: SignosVitales = {
+      pa: pa.trim(),
+      pulso: pulso ? parseInt(pulso) : null,
+      temp: temp ? parseFloat(temp) : null,
+      saturacion: saturacion ? parseInt(saturacion) : null,
+      peso: peso ? parseFloat(peso) : null,
+      talla: talla ? parseFloat(talla) : null
+    };
+
+    const data: Atencion = {
+      numAtencion,
+      fecha,
+      hora,
+      cedula: cedula.trim(),
+      nombre: nombre.trim(),
+      apellido: apellido.trim(),
+      nuevo,
+      edad: edad ? parseInt(edad) : null,
+      sexo,
+      telefono: telefono.trim(),
+      ubicacion: ubicacion.trim(),
+      residencia: residencia.trim(),
+      tipoProfesional,
+      nombreProfesional: nombreProfesional.trim(),
+      especialidad: especialidad.trim(),
+      tipoConsulta,
+      categoriaAtencion,
+      motivo: motivo.trim(),
+      tipoEvento,
+      detalleEvento: tipoEvento !== 'Enfermedad Común' ? detalleEvento.trim() : '',
+      signosVitales: signs,
+      hallazgos: hallazgos.trim(),
+      diagnostico: diagnostico.trim(),
+      tratamiento: tratamiento.trim(),
+      examenes: examenes.trim(),
+      reposo,
+      diasReposo: reposo === 'Sí' && diasReposo ? parseInt(diasReposo) : null,
+      proxControl,
+      observaciones: observaciones.trim(),
+      adjuntos: imagenesTemp.map(img => img.base64)
+    };
+
+    const saveLocally = () => {
+      const localId = `local_${Date.now()}`;
+      const newLocalAtencion = { id: localId, ...data };
+      const updatedLocals = [newLocalAtencion, ...localAtenciones];
+      setLocalAtenciones(updatedLocals);
+      localStorage.setItem('rosaliera_local_atenciones', JSON.stringify(updatedLocals));
+      triggerToast("Guardado de forma local (sin conexión a la nube)", "info");
+      setAtencionActualParaImprimir(newLocalAtencion);
+      resetForm();
+    };
+
     try {
-      if (!mid || mid.trim().length < 5) {
-        triggerToast("⚠️ Por favor ingresa un ID de comercio válido.", "warning");
-        return;
-      }
-
-      // 1. Verify if the merchant profile actually exists in the database
-      const { data: profile, error: selectError } = await supabase
-        .from('profiles')
-        .select('id, full_name, activo')
-        .eq('id', mid.trim())
-        .maybeSingle();
-
-      if (selectError) throw selectError;
-
-      if (!profile) {
-        triggerToast(`❌ Error: El comercio con ID "${mid}" no existe en el sistema.`, "error");
-        return;
-      }
-
-      // 2. Perform the update
-      const { data, error } = await supabase
-        .from('profiles')
-        .update({ activo: targetActive })
-        .eq('id', mid.trim())
-        .select();
-
-      if (error) throw error;
-
-      // 3. Double-check if the change was applied (since RLS can silently ignore updates)
-      if (!data || data.length === 0) {
-        // Perform a verification read to see if it actually updated
-        const { data: verifyProfile } = await supabase
-          .from('profiles')
-          .select('activo')
-          .eq('id', mid.trim())
-          .maybeSingle();
-
-        if (verifyProfile && verifyProfile.activo !== targetActive) {
-          triggerToast("⚠️ Error de Permisos (RLS): Supabase bloqueó la modificación. Configura tus políticas de seguridad RLS en Supabase.", "error");
+      if (editandoId) {
+        if (editandoId.startsWith('local_')) {
+          // Update locally
+          const updatedLocals = localAtenciones.map(at => 
+            at.id === editandoId ? { ...at, ...data } : at
+          );
+          setLocalAtenciones(updatedLocals);
+          localStorage.setItem('rosaliera_local_atenciones', JSON.stringify(updatedLocals));
+          triggerToast("Registro local actualizado con éxito", "success");
+          cancelarEdicion();
           return;
         }
-      }
 
-      triggerToast(`Comercio "${profile.full_name || 'Sin Nombre'}" ${targetActive ? 'activado' : 'desactivado'} con éxito`, "success");
-      handleLoadAdminPanel();
-    } catch (e: any) {
-      triggerToast("Error: " + e.message, "error");
+        // Online Update
+        const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+        const db = firebaseConfig?.firestoreDatabaseId ? getFirestore(app, firebaseConfig.firestoreDatabaseId) : getFirestore(app);
+        const appId = '6253a467-9881-4b3a-b5de-cce086aa1f45';
+        const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'atenciones', editandoId);
+        await updateDoc(docRef, data as any);
+        triggerToast("Atención médica actualizada de forma segura", "success");
+        cancelarEdicion();
+      } else {
+        // Create Record
+        if (dbStatus.status === 'connected' && firebaseConfig) {
+          const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+          const db = firebaseConfig?.firestoreDatabaseId ? getFirestore(app, firebaseConfig.firestoreDatabaseId) : getFirestore(app);
+          const appId = '6253a467-9881-4b3a-b5de-cce086aa1f45';
+          const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'atenciones');
+          await addDoc(colRef, data);
+          triggerToast("Atención registrada con éxito en la nube", "success");
+          setAtencionActualParaImprimir(data);
+          resetForm();
+        } else {
+          saveLocally();
+        }
+      }
+    } catch (err) {
+      console.error("Firestore write failure:", err);
+      try {
+        handleFirestoreError(
+          err,
+          editandoId ? OperationType.UPDATE : OperationType.CREATE,
+          editandoId 
+            ? `artifacts/6253a467-9881-4b3a-b5de-cce086aa1f45/public/data/atenciones/${editandoId}` 
+            : `artifacts/6253a467-9881-4b3a-b5de-cce086aa1f45/public/data/atenciones`
+        );
+      } catch (wrappedErr) {
+        if (!editandoId) {
+          triggerToast("Error de conexión. Se guardará localmente.", "info");
+          saveLocally();
+        } else {
+          triggerToast("No se pudo actualizar la información en la nube", "error");
+        }
+      }
     }
   };
 
-  // Export full database payments (Admin only)
-  const handleAdminExportAllExcel = async () => {
-    triggerToast("⏳ Extrayendo base de datos completa...", "info");
+  // Populate form for editing
+  const cargarParaEdicion = (at: Atencion) => {
+    setEditandoId(at.id || null);
+    setCurrentTab('registro');
+
+    setNumAtencion(at.numAtencion);
+    setFecha(at.fecha);
+    setHora(at.hora);
+    setCedula(at.cedula);
+    setNombre(at.nombre);
+    setApellido(at.apellido);
+    setNuevo(at.nuevo);
+    setEdad(at.edad ? at.edad.toString() : '');
+    setSexo(at.sexo);
+    setTelefono(at.telefono);
+    setUbicacion(at.ubicacion);
+    setResidencia(at.residencia);
+    setTipoProfesional(at.tipoProfesional || 'Médico Ocupacional');
+    setNombreProfesional(at.nombreProfesional);
+    setEspecialidad(at.especialidad);
+    setTipoConsulta(at.tipoConsulta || 'Primera vez');
+    setCategoriaAtencion(at.categoriaAtencion);
+    setMotivo(at.motivo);
+    setTipoEvento(at.tipoEvento || 'Enfermedad Común');
+    setDetalleEvento(at.detalleEvento || '');
+
+    // Signos Vitales
+    setPa(at.signosVitales?.pa || '');
+    setPulso(at.signosVitales?.pulso ? at.signosVitales.pulso.toString() : '');
+    setTemp(at.signosVitales?.temp ? at.signosVitales.temp.toString() : '');
+    setSaturacion(at.signosVitales?.saturacion ? at.signosVitales.saturacion.toString() : '');
+    setPeso(at.signosVitales?.peso ? at.signosVitales.peso.toString() : '');
+    setTalla(at.signosVitales?.talla ? at.signosVitales.talla.toString() : '');
+
+    // Diagnósticos
+    setHallazgos(at.hallazgos || '');
+    setDiagnostico(at.diagnostico);
+    setTratamiento(at.tratamiento || '');
+    setExamenes(at.examenes || '');
+    setReposo(at.reposo || 'No');
+    setDiasReposo(at.diasReposo ? at.diasReposo.toString() : '');
+    setProxControl(at.proxControl || '');
+    setObservaciones(at.observaciones || '');
+
+    // Adjuntos
+    setImagenesTemp(
+      (at.adjuntos || []).map(b64 => ({ previewURL: b64, base64: b64 }))
+    );
+
+    triggerToast("Campos cargados para edición", "info");
+  };
+
+  const cancelarEdicion = () => {
+    setEditandoId(null);
+    resetForm();
+  };
+
+  // Safe Deletion Handler
+  const abrirConfirmarEliminar = (id: string) => {
+    setIdAEliminar(id);
+  };
+
+  const ejecutarEliminacion = async () => {
+    if (!idAEliminar) return;
     try {
-      // 1. Fetch all profiles to map merchant names
-      const { data: profilesList, error: profilesError } = await supabase
-        .from('profiles')
-        .select('id, full_name');
-      
-      if (profilesError) throw profilesError;
-
-      const profilesMap = new Map<string, string>();
-      if (profilesList) {
-        profilesList.forEach(p => {
-          profilesMap.set(p.id, p.full_name || 'Desconocido');
-        });
-      }
-
-      // 2. Fetch all payments
-      const { data, error } = await supabase
-        .from('pagos')
-        .select('*')
-        .order('fecha_registro', { ascending: false });
-
-      if (error) throw error;
-      if (!data || data.length === 0) {
-        triggerToast("⚠️ No hay transacciones totales en el sistema", "warning");
+      if (idAEliminar.startsWith('local_')) {
+        // Delete locally
+        const updatedLocals = localAtenciones.filter(at => at.id !== idAEliminar);
+        setLocalAtenciones(updatedLocals);
+        localStorage.setItem('rosaliera_local_atenciones', JSON.stringify(updatedLocals));
+        triggerToast("Registro local eliminado", "success");
+        setIdAEliminar(null);
+        if (selectedAtencionId === idAEliminar) {
+          setSelectedAtencionId(null);
+        }
         return;
       }
 
-      const workbook = new ExcelJS.Workbook();
-      const worksheet = workbook.addWorksheet('Reporte Global', { views: [{ showGridLines: true }] });
-
-      // Title block
-      worksheet.mergeCells('A1:G1');
-      worksheet.mergeCells('A2:G2');
-      worksheet.mergeCells('A3:G3');
-
-      const titleCell = worksheet.getCell('A1');
-      titleCell.value = 'PAGOYA - REPORTES DE ADMINISTRACIÓN GLOBAL';
-      titleCell.font = { name: 'Segoe UI', size: 16, bold: true, color: { argb: '1E3A8A' } }; // Dark blue for Admin
-      titleCell.alignment = { vertical: 'middle', horizontal: 'left' };
-
-      const subtitleCell = worksheet.getCell('A2');
-      subtitleCell.value = 'Consolidado General de Todos los Comercios y Transacciones Afiliados';
-      subtitleCell.font = { name: 'Segoe UI', size: 11, italic: true, color: { argb: '64748B' } };
-      subtitleCell.alignment = { vertical: 'middle', horizontal: 'left' };
-
-      const metaCell = worksheet.getCell('A3');
-      metaCell.value = `Emitido: ${new Date().toLocaleString('es-VE')} | Rol: Administrador Sistema | Total Transacciones: ${data.length} cobros`;
-      metaCell.font = { name: 'Segoe UI', size: 9, color: { argb: '475569' } };
-      metaCell.alignment = { vertical: 'middle', horizontal: 'left' };
-
-      // Empty spacer row 4
-      worksheet.addRow([]);
-
-      // Headers row 5
-      const headerRowIndex = 5;
-      const headers = ['Fecha y Hora', 'Comercio Beneficiario', 'Cliente / Pagador', 'Concepto del Pago', 'Monto', 'Referencia', 'Pago UUID'];
+      // Online Delete
+      const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+      const db = firebaseConfig?.firestoreDatabaseId ? getFirestore(app, firebaseConfig.firestoreDatabaseId) : getFirestore(app);
+      const appId = '6253a467-9881-4b3a-b5de-cce086aa1f45';
+      const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'atenciones', idAEliminar);
       
-      const headerRow = worksheet.getRow(headerRowIndex);
-      headerRow.height = 28;
+      await deleteDoc(docRef);
+      triggerToast("Registro eliminado con éxito", "success");
+      setIdAEliminar(null);
+      if (selectedAtencionId === idAEliminar) {
+        setSelectedAtencionId(null);
+      }
+    } catch (err) {
+      console.error("Firestore deletion error:", err);
+      triggerToast("No se pudo eliminar el registro", "error");
+      try {
+        handleFirestoreError(err, OperationType.DELETE, `artifacts/6253a467-9881-4b3a-b5de-cce086aa1f45/public/data/atenciones/${idAEliminar}`);
+      } catch (e) {
+        // Error logged as compliant JSON
+      }
+    }
+  };
 
-      headers.forEach((h, i) => {
-        const cell = headerRow.getCell(i + 1);
-        cell.value = h;
-        cell.font = { name: 'Segoe UI', size: 11, bold: true, color: { argb: 'FFFFFF' } };
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '3B82F6' } }; // Royal Blue for Admin
-        cell.alignment = { vertical: 'middle', horizontal: i === 4 ? 'right' : 'center' };
+  // Formatting plain-text medical sheet
+  const generarResumenTexto = (d: Atencion) => {
+    return `=============================================
+ATENCIÓN MÉDICA: ${d.numAtencion}
+=============================================
+Fecha: ${d.fecha}   Hora: ${d.hora}
+Paciente: ${d.apellido}, ${d.nombre} (CI: ${d.cedula})
+Edad: ${d.edad || 'N/R'} años   Sexo: ${d.sexo || 'N/R'}   Tel: ${d.telefono || 'N/R'}
+Área/Cargo: ${d.ubicacion || 'N/R'}
+Ubicación/Dirección: ${d.residencia || 'N/R'}
+---------------------------------------------
+Signos Vitales:
+P.A: ${d.signosVitales?.pa || 'N/R'}  Pulso: ${d.signosVitales?.pulso || 'N/R'} lpm  Temp: ${d.signosVitales?.temp || 'N/R'} °C
+SatO2: ${d.signosVitales?.saturacion || 'N/R'} %  Peso: ${d.signosVitales?.peso || 'N/R'} kg  Talla: ${d.signosVitales?.talla || 'N/R'} m
+---------------------------------------------
+Evaluado por: ${d.nombreProfesional} (${d.tipoProfesional} - ${d.especialidad || 'Gral'})
+Categoría: ${d.categoriaAtencion}
+Motivo: ${d.motivo || 'N/R'}
+Clasificación de Evento: ${d.tipoEvento}
+${d.detalleEvento ? `Detalles del Evento: ${d.detalleEvento}\n` : ''}---------------------------------------------
+Hallazgos Físicos: ${d.hallazgos || 'N/R'}
+Diagnóstico: ${d.diagnostico}
+Tratamiento Indicado: ${d.tratamiento || 'N/R'}
+Exámenes Pendientes: ${d.examenes || 'N/R'}
+Reposo Médico: ${d.reposo === 'Sí' ? `SÍ, por ${d.diasReposo} días` : 'NO'}
+Próximo Control: ${d.proxControl || 'No planificado'}
+Observaciones: ${d.observaciones || 'Sin observaciones'}
+=============================================`;
+  };
+
+  const copiarAlPortapapeles = (text: string, idKey: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedStates(prev => ({ ...prev, [idKey]: true }));
+    triggerToast("Copiado al portapapeles", "success");
+    setTimeout(() => {
+      setCopiedStates(prev => ({ ...prev, [idKey]: false }));
+    }, 3000);
+  };
+
+  const compartirResumen = (at: Atencion) => {
+    const text = generarResumenTexto(at);
+    if (navigator.share) {
+      navigator.share({
+        title: `Atención Agropecuaria La Rosaliera - ${at.numAtencion}`,
+        text
+      }).catch(() => {});
+    } else {
+      copiarAlPortapapeles(text, at.numAtencion);
+    }
+  };
+
+  // Print-Only layout generator and visual output
+  const generarFichaImpresionHTML = (d: Atencion) => {
+    const logoElement = logoBase64 
+      ? `<img src="${logoBase64}" style="max-height: 52px; max-width: 120px; object-fit: contain;">`
+      : `<div style="display: flex; align-items: center; gap: 6px; border: 1.5px solid #064e3b; padding: 4px 8px; border-radius: 6px; background: #f0fdf4;">
+          <span style="font-size: 16px;">🍃</span>
+          <div style="text-align: left;">
+            <div style="font-family: 'Georgia', serif; font-weight: 900; color: #064e3b; font-size: 11px; letter-spacing: -0.3px; line-height: 1;">LA ROSALIERA</div>
+            <div style="font-size: 6.5px; font-weight: bold; color: #047857; letter-spacing: 0.8px; text-transform: uppercase; margin-top: 1px; line-height: 1;">AGROPECUARIA</div>
+          </div>
+        </div>`;
+
+    return `
+      <div style="font-family: 'Georgia', 'Times New Roman', serif; color: #0f172a; line-height: 1.35; max-width: 100%; margin: 0 auto; box-sizing: border-box; background: #ffffff; font-size: 11px;">
+        
+        <!-- ENCABEZADO CON LOGO Y TÍTULOS -->
+        <table style="width: 100%; border-bottom: 2px solid #064e3b; padding-bottom: 8px; margin-bottom: 12px; border-collapse: collapse;">
+          <tr>
+            <td style="width: 75%; text-align: left; vertical-align: middle;">
+              <h1 style="font-family: 'Georgia', serif; font-size: 18px; margin: 0 0 2px 0; color: #064e3b; font-weight: 900; letter-spacing: -0.5px; line-height: 1.1;">AGROPECUARIA LA ROSALIERA, C.A.</h1>
+              <p style="font-size: 9.5px; margin: 0; color: #047857; font-weight: bold; text-transform: uppercase; letter-spacing: 0.5px; line-height: 1.1;">Servicio de Salud Ocupacional y Preventiva</p>
+              <p style="font-size: 8px; margin: 2px 0 0 0; color: #64748b; font-style: italic; line-height: 1.1;">Salud laboral y medicina preventiva en el agro venezolano</p>
+            </td>
+            <td style="width: 25%; text-align: right; vertical-align: middle;">
+              ${logoElement}
+            </td>
+          </tr>
+        </table>
+
+        <!-- DATOS DEL REGISTRO -->
+        <table style="width: 100%; border-collapse: collapse; margin-bottom: 10px;">
+          <tr>
+            <td style="font-size: 11px; font-weight: bold; color: #0f172a;">
+              N° REGISTRO: <span style="font-family: monospace; color: #047857; font-size: 11.5px; font-weight: bold;">${d.numAtencion}</span>
+            </td>
+            <td style="text-align: right; font-size: 10.5px; color: #475569;">
+              <strong>Fecha:</strong> ${d.fecha} &nbsp;&nbsp;|&nbsp;&nbsp; <strong>Hora:</strong> ${d.hora}
+            </td>
+          </tr>
+        </table>
+
+        <!-- SECCIÓN 1: TRABAJADOR -->
+        <h3 style="font-size: 10px; background: #f8fafc; border-bottom: 1.5px solid #047857; color: #0f172a; text-transform: uppercase; font-weight: bold; padding: 2px 0; margin-top: 10px; margin-bottom: 5px; letter-spacing: 0.5px;">1. Identificación del Trabajador / Paciente</h3>
+        <table style="width: 100%; font-size: 10.5px; margin-bottom: 10px; border-collapse: collapse; border: 1px solid #94a3b8;">
+          <tr style="border-bottom: 1px solid #94a3b8;">
+            <td style="padding: 5px 8px; width: 22%; font-weight: bold; color: #475569; background: #f8fafc; border-right: 1px solid #94a3b8;">Nombres y Apellidos:</td>
+            <td style="padding: 5px 8px; width: 43%; font-weight: bold; color: #0f172a; text-transform: uppercase; border-right: 1px solid #94a3b8;">${d.apellido}, ${d.nombre}</td>
+            <td style="padding: 5px 8px; width: 15%; font-weight: bold; color: #475569; background: #f8fafc; border-right: 1px solid #94a3b8;">Cédula:</td>
+            <td style="padding: 5px 8px; width: 20%; font-weight: bold; color: #0f172a; font-family: monospace;">${d.cedula}</td>
+          </tr>
+          <tr style="border-bottom: 1px solid #94a3b8;">
+            <td style="padding: 5px 8px; font-weight: bold; color: #475569; background: #f8fafc; border-right: 1px solid #94a3b8;">Edad:</td>
+            <td style="padding: 5px 8px; color: #0f172a; border-right: 1px solid #94a3b8;">${d.edad ? d.edad + ' años' : 'No registrado'}</td>
+            <td style="padding: 5px 8px; font-weight: bold; color: #475569; background: #f8fafc; border-right: 1px solid #94a3b8;">Sexo:</td>
+            <td style="padding: 5px 8px; color: #0f172a;">${d.sexo === 'M' ? 'Masculino' : d.sexo === 'F' ? 'Femenino' : d.sexo || 'No registrado'}</td>
+          </tr>
+          <tr style="border-bottom: 1px solid #94a3b8;">
+            <td style="padding: 5px 8px; font-weight: bold; color: #475569; background: #f8fafc; border-right: 1px solid #94a3b8;">Teléfono:</td>
+            <td style="padding: 5px 8px; color: #0f172a; border-right: 1px solid #94a3b8;">${d.telefono || 'No registrado'}</td>
+            <td style="padding: 5px 8px; font-weight: bold; color: #475569; background: #f8fafc; border-right: 1px solid #94a3b8;">Área / Puesto:</td>
+            <td style="padding: 5px 8px; color: #0f172a;">${d.ubicacion || 'No registrado'}</td>
+          </tr>
+          <tr>
+            <td style="padding: 5px 8px; font-weight: bold; color: #475569; background: #f8fafc; border-right: 1px solid #94a3b8;">Ubicación / Sede:</td>
+            <td colspan="3" style="padding: 5px 8px; color: #0f172a;">${d.residencia || 'No registrado'}</td>
+          </tr>
+        </table>
+
+        <!-- SECCIÓN 2: SIGNOS VITALES -->
+        <h3 style="font-size: 10px; background: #f8fafc; border-bottom: 1.5px solid #047857; color: #0f172a; text-transform: uppercase; font-weight: bold; padding: 2px 0; margin-top: 10px; margin-bottom: 5px; letter-spacing: 0.5px;">2. Evaluación de Signos Vitales (Triaje)</h3>
+        <table style="width: 100%; font-size: 10.5px; margin-bottom: 10px; text-align: center; border: 1px solid #94a3b8; border-collapse: collapse;">
+          <tr style="background: #f8fafc; border-bottom: 1px solid #94a3b8; font-size: 9.5px; color: #475569; font-weight: bold; text-transform: uppercase;">
+            <th style="border-right: 1px solid #94a3b8; padding: 4px; width: 16.6%;">P.A. (mmHg)</th>
+            <th style="border-right: 1px solid #94a3b8; padding: 4px; width: 16.6%;">Pulso (lpm)</th>
+            <th style="border-right: 1px solid #94a3b8; padding: 4px; width: 16.6%;">Temp (°C)</th>
+            <th style="border-right: 1px solid #94a3b8; padding: 4px; width: 16.6%;">Sat. O2 (%)</th>
+            <th style="border-right: 1px solid #94a3b8; padding: 4px; width: 16.6%;">Peso (kg)</th>
+            <th style="padding: 4px; width: 16.6%;">Talla (m)</th>
+          </tr>
+          <tr style="color: #0f172a; font-weight: bold;">
+            <td style="border-right: 1px solid #94a3b8; padding: 6px; color: #065f46; font-family: monospace; font-size: 11.5px;">${d.signosVitales?.pa || 'N/R'}</td>
+            <td style="border-right: 1px solid #94a3b8; padding: 6px;">${d.signosVitales?.pulso ? d.signosVitales.pulso + ' lpm' : 'N/R'}</td>
+            <td style="border-right: 1px solid #94a3b8; padding: 6px;">${d.signosVitales?.temp ? d.signosVitales.temp + ' °C' : 'N/R'}</td>
+            <td style="border-right: 1px solid #94a3b8; padding: 6px;">${d.signosVitales?.saturacion ? d.signosVitales.saturacion + ' %' : 'N/R'}</td>
+            <td style="border-right: 1px solid #94a3b8; padding: 6px;">${d.signosVitales?.peso ? d.signosVitales.peso + ' kg' : 'N/R'}</td>
+            <td style="padding: 6px;">${d.signosVitales?.talla ? d.signosVitales.talla + ' m' : 'N/R'}</td>
+          </tr>
+        </table>
+
+        <!-- SECCIÓN 3: DATOS DE LA CONSULTA -->
+        <h3 style="font-size: 10px; background: #f8fafc; border-bottom: 1.5px solid #047857; color: #0f172a; text-transform: uppercase; font-weight: bold; padding: 2px 0; margin-top: 10px; margin-bottom: 5px; letter-spacing: 0.5px;">3. Datos de la Consulta Médica</h3>
+        <table style="width: 100%; font-size: 10.5px; margin-bottom: 10px; border-collapse: collapse; border: 1px solid #94a3b8;">
+          <tr style="border-bottom: 1px solid #94a3b8;">
+            <td style="padding: 5px 8px; width: 22%; font-weight: bold; color: #475569; background: #f8fafc; border-right: 1px solid #94a3b8;">Clasificación:</td>
+            <td style="padding: 5px 8px; width: 28%; font-weight: bold; color: #0f172a; border-right: 1px solid #94a3b8;">${d.categoriaAtencion}</td>
+            <td style="padding: 5px 8px; width: 20%; font-weight: bold; color: #475569; background: #f8fafc; border-right: 1px solid #94a3b8;">Tipo Consulta:</td>
+            <td style="padding: 5px 8px; width: 30%; color: #0f172a;">${d.tipoConsulta || 'Primera vez'}</td>
+          </tr>
+          <tr style="border-bottom: 1px solid #94a3b8;">
+            <td style="padding: 5px 8px; font-weight: bold; color: #475569; background: #f8fafc; border-right: 1px solid #94a3b8;">Relación Laboral:</td>
+            <td style="padding: 5px 8px; color: #0f172a; border-right: 1px solid #94a3b8;">${d.tipoEvento}</td>
+            <td style="padding: 5px 8px; font-weight: bold; color: #475569; background: #f8fafc; border-right: 1px solid #94a3b8;">Admisión:</td>
+            <td style="padding: 5px 8px; color: #0f172a;">${d.nuevo === 'Sí' ? 'Ingreso / Nuevo' : 'Control / Subsecuente'}</td>
+          </tr>
+          ${d.tipoEvento !== 'Enfermedad Común' && d.detalleEvento ? `
+          <tr style="border-bottom: 1px solid #94a3b8;">
+            <td style="padding: 5px 8px; font-weight: bold; color: #475569; background: #f8fafc; border-right: 1px solid #94a3b8; vertical-align: top;">Detalles Evento:</td>
+            <td colspan="3" style="padding: 5px 8px; color: #1e293b; text-align: justify; text-justify: inter-word; word-break: break-word;">${d.detalleEvento}</td>
+          </tr>
+          ` : ''}
+          <tr>
+            <td style="padding: 5px 8px; font-weight: bold; color: #475569; background: #f8fafc; border-right: 1px solid #94a3b8; vertical-align: top;">Motivo Consulta:</td>
+            <td colspan="3" style="padding: 5px 8px; color: #1e293b; text-align: justify; text-justify: inter-word; word-break: break-word; font-style: italic;">${d.motivo || 'No registrado'}</td>
+          </tr>
+        </table>
+
+        <!-- SECCIÓN 4: HALLAZGOS Y DIAGNÓSTICO -->
+        <h3 style="font-size: 10px; background: #f8fafc; border-bottom: 1.5px solid #047857; color: #0f172a; text-transform: uppercase; font-weight: bold; padding: 2px 0; margin-top: 10px; margin-bottom: 5px; letter-spacing: 0.5px;">4. Hallazgos Clínicos y Diagnóstico Médico</h3>
+        <table style="width: 100%; font-size: 10.5px; margin-bottom: 10px; border-collapse: collapse; border: 1px solid #94a3b8;">
+          <tr style="border-bottom: 1px solid #94a3b8;">
+            <td style="padding: 5px 8px; width: 22%; font-weight: bold; color: #475569; background: #f8fafc; border-right: 1px solid #94a3b8; vertical-align: top;">Hallazgos Físicos:</td>
+            <td style="padding: 5px 8px; color: #1e293b; text-align: justify; text-justify: inter-word; word-break: break-word;">${d.hallazgos || 'Sin hallazgos patológicos de relevancia descritos.'}</td>
+          </tr>
+          <tr style="background: #f0fdf4;">
+            <td style="padding: 6px 8px; font-weight: bold; color: #064e3b; background: #d1fae5; border-right: 1px solid #94a3b8; vertical-align: top;">Diagnóstico:</td>
+            <td style="padding: 6px 8px; color: #064e3b; font-weight: bold; text-align: justify; text-justify: inter-word; word-break: break-word; font-size: 11px;">${d.diagnostico}</td>
+          </tr>
+        </table>
+
+        <!-- SECCIÓN 5: PLAN TERAPÉUTICO -->
+        <h3 style="font-size: 10px; background: #f8fafc; border-bottom: 1.5px solid #047857; color: #0f172a; text-transform: uppercase; font-weight: bold; padding: 2px 0; margin-top: 10px; margin-bottom: 5px; letter-spacing: 0.5px;">5. Plan Terapéutico e Indicaciones</h3>
+        <table style="width: 100%; font-size: 10.5px; margin-bottom: 20px; border-collapse: collapse; border: 1px solid #94a3b8;">
+          <tr style="border-bottom: 1px solid #94a3b8;">
+            <td style="padding: 5px 8px; width: 22%; font-weight: bold; color: #475569; background: #f8fafc; border-right: 1px solid #94a3b8; vertical-align: top;">Tratamiento:</td>
+            <td colspan="3" style="padding: 5px 8px; color: #1e293b; text-align: justify; text-justify: inter-word; word-break: break-word;">${d.tratamiento || 'Ninguno prescrito en esta consulta.'}</td>
+          </tr>
+          <tr style="border-bottom: 1px solid #94a3b8;">
+            <td style="padding: 5px 8px; width: 22%; font-weight: bold; color: #475569; background: #f8fafc; border-right: 1px solid #94a3b8;">Exámenes Ocup.:</td>
+            <td style="padding: 5px 8px; width: 28%; color: #0f172a; border-right: 1px solid #94a3b8;">${d.examenes || 'No requeridos'}</td>
+            <td style="padding: 5px 8px; width: 20%; font-weight: bold; color: #475569; background: #f8fafc; border-right: 1px solid #94a3b8;">Próximo Control:</td>
+            <td style="padding: 5px 8px; width: 30%; color: #0f172a;">${d.proxControl || 'No planificado'}</td>
+          </tr>
+          <tr>
+            <td style="padding: 5px 8px; font-weight: bold; color: #475569; background: #f8fafc; border-right: 1px solid #94a3b8;">Reposo Médico:</td>
+            <td style="padding: 5px 8px; color: #0f172a; border-right: 1px solid #94a3b8; font-weight: bold;">
+              ${d.reposo === 'Sí' ? `<span style="color: #b91c1c;">SÍ (${d.diasReposo} días)</span>` : 'NO'}
+            </td>
+            <td style="padding: 5px 8px; font-weight: bold; color: #475569; background: #f8fafc; border-right: 1px solid #94a3b8;">Observaciones:</td>
+            <td style="padding: 5px 8px; color: #475569; text-align: justify; text-justify: inter-word;">${d.observaciones || 'Sin observaciones adicionales.'}</td>
+          </tr>
+        </table>
+
+        <!-- SECCIÓN 6: FIRMAS DE VALIDACIÓN -->
+        <table style="width: 100%; margin-top: 35px; text-align: center; font-size: 10px; color: #475569; border-collapse: collapse;">
+          <tr>
+            <td style="width: 50%; padding: 0 15px; vertical-align: bottom;">
+              <div style="border-top: 1.5px solid #94a3b8; width: 180px; margin: 0 auto; padding-top: 4px;">
+                <strong style="color: #0f172a; text-transform: uppercase; font-size: 9.5px;">Firma del Trabajador</strong><br>
+                <span style="color: #94a3b8; font-size: 8px;">Huella dactilar</span>
+              </div>
+            </td>
+            <td style="width: 50%; padding: 0 15px; vertical-align: bottom;">
+              <div style="border-top: 1.5px solid #94a3b8; width: 200px; margin: 0 auto; padding-top: 4px;">
+                <strong style="color: #0f172a; text-transform: uppercase; font-size: 9.5px;">${d.nombreProfesional}</strong><br>
+                <span style="font-size: 8.5px;">${d.tipoProfesional} ${d.especialidad ? '- ' + d.especialidad : ''}</span><br>
+                <span style="color: #94a3b8; font-size: 8px;">Evaluador Autorizado</span>
+              </div>
+            </td>
+          </tr>
+        </table>
+      </div>`;
+  };
+
+  const ejecutarImpresion = (at: Atencion) => {
+    // Generate the blob URL on the fly, and open in a new window/tab
+    const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Ficha_Medica_${at.numAtencion}</title>
+  <style>
+    @page {
+      size: letter;
+      margin: 8mm 10mm 8mm 10mm;
+    }
+    @media print {
+      body {
+        margin: 0;
+        padding: 0;
+        background: #ffffff;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .no-print {
+        display: none !important;
+      }
+    }
+    body {
+      font-family: 'Georgia', 'Times New Roman', serif;
+      color: #0f172a;
+      background-color: #ffffff;
+      margin: 0;
+      padding: 10px;
+    }
+    * {
+      box-sizing: border-box;
+    }
+  </style>
+  <script>
+    window.onload = function() {
+      setTimeout(function() {
+        window.focus();
+        window.print();
+      }, 300);
+    };
+  </script>
+</head>
+<body>
+  ${generarFichaImpresionHTML(at)}
+</body>
+</html>
+    `;
+    const blob = new Blob([html], { type: 'text/html' });
+    const url = URL.createObjectURL(blob);
+    
+    const win = window.open(url, '_blank');
+    if (!win) {
+      // Fallback if popup blocker active: trigger virtual link click
+      const a = document.createElement('a');
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => a.remove(), 100);
+    }
+  };
+
+  // Filter Atenciones for Historial View
+  const atencionesFiltradas = todasAtenciones.filter(at => {
+    const texto = filtroTexto.toLowerCase();
+    const coincideTexto = !texto ||
+      at.nombre.toLowerCase().includes(texto) ||
+      at.apellido.toLowerCase().includes(texto) ||
+      at.cedula.toLowerCase().includes(texto) ||
+      at.numAtencion.toLowerCase().includes(texto) ||
+      at.diagnostico.toLowerCase().includes(texto);
+
+    const coincideCategoria = !filtroCategoria || at.categoriaAtencion === filtroCategoria;
+
+    let coincideFecha = true;
+    if (filtroDesde) {
+      coincideFecha = coincideFecha && at.fecha >= filtroDesde;
+    }
+    if (filtroHasta) {
+      coincideFecha = coincideFecha && at.fecha <= filtroHasta;
+    }
+
+    return coincideTexto && coincideCategoria && coincideFecha;
+  });
+
+  const limpiarFiltros = () => {
+    setFiltroTexto('');
+    setFiltroCategoria('');
+    setFiltroDesde('');
+    setFiltroHasta('');
+  };
+
+  // Export spreadsheet function using exceljs
+  const handleExportExcel = async () => {
+    if (atencionesFiltradas.length === 0) {
+      triggerToast("No hay registros filtrados para exportar", "error");
+      return;
+    }
+
+    try {
+      const workbook = new ExcelJS.Workbook();
+      const worksheet = workbook.addWorksheet('Historial de Atenciones');
+
+      worksheet.columns = [
+        { header: 'N° Atención', key: 'numAtencion', width: 15 },
+        { header: 'Fecha', key: 'fecha', width: 12 },
+        { header: 'Hora', key: 'hora', width: 10 },
+        { header: 'Cédula', key: 'cedula', width: 14 },
+        { header: 'Nombres', key: 'nombre', width: 20 },
+        { header: 'Apellidos', key: 'apellido', width: 20 },
+        { header: 'Nuevo', key: 'nuevo', width: 8 },
+        { header: 'Edad', key: 'edad', width: 8 },
+        { header: 'Sexo', key: 'sexo', width: 10 },
+        { header: 'Teléfono', key: 'telefono', width: 15 },
+        { header: 'Área/Cargo', key: 'ubicacion', width: 22 },
+        { header: 'Dirección/Residencia', key: 'residencia', width: 25 },
+        { header: 'Tipo Profesional', key: 'tipoProfesional', width: 18 },
+        { header: 'Profesional', key: 'nombreProfesional', width: 22 },
+        { header: 'Especialidad', key: 'especialidad', width: 18 },
+        { header: 'Tipo Consulta', key: 'tipoConsulta', width: 15 },
+        { header: 'Categoría de Morbilidad', key: 'categoriaAtencion', width: 25 },
+        { header: 'Motivo', key: 'motivo', width: 30 },
+        { header: 'Evento Relacionado Trabajo', key: 'tipoEvento', width: 24 },
+        { header: 'Descripción del Evento', key: 'detalleEvento', width: 30 },
+        { header: 'P.A. (mmHg)', key: 'pa', width: 12 },
+        { header: 'Pulso (lpm)', key: 'pulso', width: 12 },
+        { header: 'Temp (°C)', key: 'temp', width: 12 },
+        { header: 'SatO2 (%)', key: 'saturacion', width: 12 },
+        { header: 'Peso (kg)', key: 'peso', width: 12 },
+        { header: 'Talla (m)', key: 'talla', width: 12 },
+        { header: 'Hallazgos Clínicos', key: 'hallazgos', width: 30 },
+        { header: 'Diagnóstico', key: 'diagnostico', width: 35 },
+        { header: 'Tratamiento', key: 'tratamiento', width: 35 },
+        { header: 'Exámenes', key: 'examenes', width: 25 },
+        { header: 'Reposo', key: 'reposo', width: 8 },
+        { header: 'Días de Reposo', key: 'diasReposo', width: 14 },
+        { header: 'Próximo Control', key: 'proxControl', width: 15 },
+        { header: 'Observaciones', key: 'observaciones', width: 30 }
+      ];
+
+      atencionesFiltradas.forEach(at => {
+        worksheet.addRow({
+          numAtencion: at.numAtencion,
+          fecha: at.fecha,
+          hora: at.hora,
+          cedula: at.cedula,
+          nombre: at.nombre,
+          apellido: at.apellido,
+          nuevo: at.nuevo || 'No',
+          edad: at.edad || '',
+          sexo: at.sexo || '',
+          telefono: at.telefono || '',
+          ubicacion: at.ubicacion || '',
+          residencia: at.residencia || '',
+          tipoProfesional: at.tipoProfesional || '',
+          nombreProfesional: at.nombreProfesional || '',
+          especialidad: at.especialidad || '',
+          tipoConsulta: at.tipoConsulta || '',
+          categoriaAtencion: at.categoriaAtencion || '',
+          motivo: at.motivo || '',
+          tipoEvento: at.tipoEvento || 'Enfermedad Común',
+          detalleEvento: at.detalleEvento || '',
+          pa: at.signosVitales?.pa || '',
+          pulso: at.signosVitales?.pulso || '',
+          temp: at.signosVitales?.temp || '',
+          saturacion: at.signosVitales?.saturacion || '',
+          peso: at.signosVitales?.peso || '',
+          talla: at.signosVitales?.talla || '',
+          hallazgos: at.hallazgos || '',
+          diagnostico: at.diagnostico || '',
+          tratamiento: at.tratamiento || '',
+          examenes: at.examenes || '',
+          reposo: at.reposo || 'No',
+          diasReposo: at.diasReposo || '',
+          proxControl: at.proxControl || '',
+          observaciones: at.observaciones || ''
+        });
+      });
+
+      const totalRowsCount = worksheet.rowCount;
+
+      // Shift rows down to add Header Titles
+      worksheet.insertRow(1, []);
+      worksheet.insertRow(1, []);
+      worksheet.insertRow(1, []);
+      worksheet.insertRow(1, []);
+
+      // Design corporate header
+      worksheet.mergeCells('A1:AH2');
+      const titleCell = worksheet.getCell('A1');
+      titleCell.value = 'REPORTE CONSOLIDADO DE ATENCIONES MÉDICAS';
+      titleCell.font = { name: 'Segoe UI', size: 16, bold: true, color: { argb: '1B4332' } };
+      titleCell.alignment = { vertical: 'middle', horizontal: 'center' };
+      titleCell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'D8F3DC' }
+      };
+
+      // Design subtitle
+      worksheet.mergeCells('A3:AH3');
+      const subtitleCell = worksheet.getCell('A3');
+      subtitleCell.value = `AGROPECUARIA LA ROSALIERA • SERVICIO DE SALUD OCUPACIONAL | Reporte Generado: ${new Date().toLocaleDateString('es-ES')} | Total Registros: ${atencionesFiltradas.length}`;
+      subtitleCell.font = { name: 'Segoe UI', size: 10, italic: true, bold: true, color: { argb: '2D6A4F' } };
+      subtitleCell.alignment = { vertical: 'middle', horizontal: 'center' };
+      subtitleCell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'F4FBF7' }
+      };
+
+      worksheet.getRow(1).height = 20;
+      worksheet.getRow(2).height = 20;
+      worksheet.getRow(3).height = 24;
+      worksheet.getRow(4).height = 12;
+
+      // Style table headers (Row 5)
+      const headerRow = worksheet.getRow(5);
+      headerRow.height = 30;
+      headerRow.eachCell((cell) => {
+        cell.font = { name: 'Segoe UI', size: 10, bold: true, color: { argb: 'FFFFFF' } };
+        cell.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: '1B4332' }
+        };
+        cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
         cell.border = {
-          top: { style: 'medium', color: { argb: '1E3A8A' } },
-          bottom: { style: 'medium', color: { argb: '1E3A8A' } },
-          left: { style: 'thin', color: { argb: '1E3A8A' } },
-          right: { style: 'thin', color: { argb: '1E3A8A' } }
+          top: { style: 'medium', color: { argb: '0D1F15' } },
+          bottom: { style: 'medium', color: { argb: '0D1F15' } },
+          left: { style: 'thin', color: { argb: '52B788' } },
+          right: { style: 'thin', color: { argb: '52B788' } }
         };
       });
 
-      // Populate data rows starting from row 6
-      data.forEach((pago: any, idx: number) => {
-        // Get merchant name from our local pre-fetched map of profiles
-        const merchantName = profilesMap.get(pago.user_id) || 'Desconocido';
+      // Style data cells
+      const finalRowCount = worksheet.rowCount;
+      for (let r = 6; r <= finalRowCount; r++) {
+        const row = worksheet.getRow(r);
+        row.height = 22;
+        const isEven = r % 2 === 0;
+        const rowBgColor = isEven ? 'F4FBF7' : 'FFFFFF';
 
-        const row = worksheet.addRow([
-          pago.fecha_registro ? new Date(pago.fecha_registro).toLocaleString('es-VE') : 'Reciente',
-          merchantName,
-          pago.nombre || 'Anónimo',
-          pago.concepto || 'Sin concepto',
-          parseFloat(pago.monto.toString()) || 0,
-          pago.referencia || '0000',
-          pago.pago_id || 'N/A'
-        ]);
-
-        const rIndex = headerRowIndex + 1 + idx;
-        const currentRow = worksheet.getRow(rIndex);
-        currentRow.height = 22;
-
-        const isOdd = idx % 2 === 1;
-        const rowBgColor = isOdd ? 'F8FAFC' : 'FFFFFF'; // Slate-50 for zebra stripes, white for even rows
-
-        for (let colIdx = 1; colIdx <= 7; colIdx++) {
-          const cell = currentRow.getCell(colIdx);
-          
-          // Background fill (zebra striping)
-          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: rowBgColor } };
-          
-          // Fonts
-          if (colIdx === 5) {
-            // Highlight the amount column to make it easily recognizable
-            cell.font = { name: 'Segoe UI', size: 10, bold: true, color: { argb: '1E3A8A' } };
-          } else {
-            cell.font = { name: 'Segoe UI', size: 10, color: { argb: '334155' } };
-          }
-
-          // Alignment
-          if (colIdx === 5) {
-            cell.alignment = { vertical: 'middle', horizontal: 'right' };
-          } else if (colIdx === 1 || colIdx === 6 || colIdx === 7) {
-            cell.alignment = { vertical: 'middle', horizontal: 'center' };
-          } else {
-            cell.alignment = { vertical: 'middle', horizontal: 'left' };
-          }
-
-          // Borders
+        row.eachCell((cell, colNumber) => {
+          cell.font = { name: 'Segoe UI', size: 10, color: { argb: '1E293B' } };
+          cell.fill = {
+            type: 'pattern',
+            pattern: 'solid',
+            fgColor: { argb: rowBgColor }
+          };
           cell.border = {
             top: { style: 'thin', color: { argb: 'E2E8F0' } },
             bottom: { style: 'thin', color: { argb: 'E2E8F0' } },
             left: { style: 'thin', color: { argb: 'E2E8F0' } },
             right: { style: 'thin', color: { argb: 'E2E8F0' } }
           };
-        }
 
-        // Apply formatting
-        currentRow.getCell(5).numFmt = '#,##0.00 "Bs"';
-        currentRow.getCell(6).numFmt = '@';
-        currentRow.getCell(7).numFmt = '@';
-      });
+          const centeredCols = [1, 2, 3, 4, 7, 8, 9, 10, 21, 22, 23, 24, 25, 26, 31, 32, 33];
+          if (centeredCols.includes(colNumber)) {
+            cell.alignment = { vertical: 'middle', horizontal: 'center' };
+          } else {
+            cell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
+          }
 
-      // Auto-fit Column Widths (ignoring title row merges so column calculation is clean)
-      const baseWidths = [22, 25, 25, 35, 16, 16, 22]; // Default safe widths
-      for (let colIdx = 1; colIdx <= 7; colIdx++) {
-        const col = worksheet.getColumn(colIdx);
-        let maxValLen = baseWidths[colIdx - 1];
-        
-        // Calculate length based on data rows (row 5 onwards)
-        for (let rowIdx = 5; rowIdx <= headerRowIndex + data.length; rowIdx++) {
-          const cellVal = worksheet.getRow(rowIdx).getCell(colIdx).value;
-          if (cellVal) {
-            const formattedVal = cellVal.toString();
-            if (formattedVal.length > maxValLen) {
-              maxValLen = formattedVal.length;
+          if (colNumber === 31) {
+            const val = String(cell.value || '').trim();
+            if (val === 'Sí') {
+              cell.fill = {
+                type: 'pattern',
+                pattern: 'solid',
+                fgColor: { argb: 'FEF3C7' }
+              };
+              cell.font = { name: 'Segoe UI', size: 10, bold: true, color: { argb: 'D97706' } };
             }
           }
-        }
-        col.width = Math.min(maxValLen + 4, 50); // limit to max width of 50 for safety
-      }
 
-      const buffer = await workbook.xlsx.writeBuffer();
-      const dateString = new Date().toISOString().slice(0, 10);
-      const mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-      saveAs(new Blob([buffer], { type: mimeType }), `PagoYa_Reporte_Global_Admin_${dateString}.xlsx`);
-      triggerToast("✅ Reporte global de administrador descargado", "success");
-    } catch (e: any) {
-      triggerToast("❌ Error al exportar base global: " + e.message, "error");
-    }
-  };
-
-  // Generate Admin text report
-  const handleAdminGenerateTxtReport = async () => {
-    try {
-      // 1. Fetch all profiles to map merchant names
-      const { data: profilesList, error: profilesError } = await supabase
-        .from('profiles')
-        .select('id, full_name');
-      
-      if (profilesError) throw profilesError;
-
-      const profilesMap = new Map<string, string>();
-      if (profilesList) {
-        profilesList.forEach(p => {
-          profilesMap.set(p.id, p.full_name || 'Desconocido');
+          if (colNumber === 19) {
+            const val = String(cell.value || '').trim();
+            if (val === 'Accidente Laboral' || val === 'Incidente Laboral') {
+              cell.fill = {
+                type: 'pattern',
+                pattern: 'solid',
+                fgColor: { argb: 'FEE2E2' }
+              };
+              cell.font = { name: 'Segoe UI', size: 10, bold: true, color: { argb: 'DC2626' } };
+            }
+          }
         });
       }
 
-      // 2. Fetch the payments
-      const { data, error } = await supabase
-        .from('pagos')
-        .select('*')
-        .order('fecha_registro', { ascending: false })
-        .limit(100);
+      // Add summary calculations row at bottom
+      worksheet.addRow([]);
+      worksheet.addRow([]);
 
-      if (error) throw error;
-      if (!data) return;
+      const summaryStartRow = worksheet.rowCount + 1;
+      worksheet.mergeCells(`B${summaryStartRow}:F${summaryStartRow}`);
+      const summaryTitleCell = worksheet.getCell(`B${summaryStartRow}`);
+      summaryTitleCell.value = 'MÉTRICAS CLAVE DEL REPORTE (FÓRMULAS DINÁMICAS)';
+      summaryTitleCell.font = { name: 'Segoe UI', size: 11, bold: true, color: { argb: 'FFFFFF' } };
+      summaryTitleCell.alignment = { vertical: 'middle', horizontal: 'center' };
+      summaryTitleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '1B4332' } };
 
-      let fileContent = `📊 REPORTE DE PAGOS GLOBAL - PAGOYA\n${'='.repeat(60)}\nFecha: ${new Date().toLocaleString()}\nRegistros: ${data.length}\n${'-'.repeat(60)}\n\n`;
-      data.forEach((p: any, i: number) => {
-        const merchantName = profilesMap.get(p.user_id) || 'Desconocido';
-        fileContent += `#${i+1} | Comercio: ${merchantName} | Cliente: ${p.nombre} | ${p.monto} Bs\n`;
-        fileContent += `   📌 Ref: ${p.referencia} | Concepto: ${p.concepto}\n   📅 Fecha: ${new Date(p.fecha_registro).toLocaleString()}\n${'-'.repeat(50)}\n`;
+      const metrics = [
+        { label: 'Total de Atenciones', formula: `=COUNTA(A6:A${finalRowCount})`, desc: 'Cantidad de consultas o evaluaciones ocupacionales registradas en el periodo.' },
+        { label: 'Casos con Reposo Autorizado', formula: `=COUNTIF(AE6:AE${finalRowCount}, "Sí")`, desc: 'Total de empleados a quienes se prescribió reposo médico.' },
+        { label: 'Días Acumulados de Reposo', formula: `=SUM(AF6:AF${finalRowCount})`, desc: 'Suma de días totales de reposo autorizados por los profesionales.' },
+        { label: 'Accidentes / Incidentes de Trabajo', formula: `=COUNTIF(S6:S${finalRowCount}, "*Accidente*") + COUNTIF(S6:S${finalRowCount}, "*Incidente*")`, desc: 'Eventos ocupacionales de seguridad reportados.' }
+      ];
+
+      metrics.forEach((m, idx) => {
+        const rowIdx = summaryStartRow + 1 + idx;
+        worksheet.getCell(`B${rowIdx}`).value = m.label;
+        worksheet.getCell(`B${rowIdx}`).font = { name: 'Segoe UI', size: 10, bold: true, color: { argb: '1B4332' } };
+        worksheet.getCell(`B${rowIdx}`).alignment = { vertical: 'middle', horizontal: 'left' };
+        worksheet.getCell(`B${rowIdx}`).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'F1F5F9' } };
+        worksheet.getCell(`B${rowIdx}`).border = {
+          top: { style: 'thin', color: { argb: 'CBD5E1' } },
+          bottom: { style: 'thin', color: { argb: 'CBD5E1' } },
+          left: { style: 'thin', color: { argb: 'CBD5E1' } },
+          right: { style: 'thin', color: { argb: 'CBD5E1' } }
+        };
+
+        worksheet.getCell(`C${rowIdx}`).value = { formula: m.formula } as any;
+        worksheet.getCell(`C${rowIdx}`).font = { name: 'Segoe UI', size: 11, bold: true, color: { argb: '1B4332' } };
+        worksheet.getCell(`C${rowIdx}`).alignment = { vertical: 'middle', horizontal: 'center' };
+        worksheet.getCell(`C${rowIdx}`).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'E8F5E9' } };
+        worksheet.getCell(`C${rowIdx}`).border = {
+          top: { style: 'thin', color: { argb: 'CBD5E1' } },
+          bottom: { style: 'thin', color: { argb: 'CBD5E1' } },
+          left: { style: 'thin', color: { argb: 'CBD5E1' } },
+          right: { style: 'thin', color: { argb: 'CBD5E1' } }
+        };
+
+        worksheet.mergeCells(`D${rowIdx}:F${rowIdx}`);
+        const descCell = worksheet.getCell(`D${rowIdx}`);
+        descCell.value = m.desc;
+        descCell.font = { name: 'Segoe UI', size: 9, italic: true, color: { argb: '64748B' } };
+        descCell.alignment = { vertical: 'middle', horizontal: 'left' };
+        descCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'F8FAFC' } };
+        descCell.border = {
+          top: { style: 'thin', color: { argb: 'CBD5E1' } },
+          bottom: { style: 'thin', color: { argb: 'CBD5E1' } },
+          left: { style: 'thin', color: { argb: 'CBD5E1' } },
+          right: { style: 'thin', color: { argb: 'CBD5E1' } }
+        };
+        worksheet.getRow(rowIdx).height = 20;
       });
 
-      const blob = new Blob([fileContent], { type: 'text/plain;charset=utf-8' });
-      saveAs(blob, `Reporte_Global_PagoYa_${Date.now()}.txt`);
-      triggerToast("✅ Reporte consolidado descargado", "success");
-    } catch (e: any) {
-      triggerToast("❌ Error al generar reporte: " + e.message, "error");
+      for (let col = 2; col <= 6; col++) {
+        const cell = worksheet.getCell(summaryStartRow, col);
+        cell.border = {
+          top: { style: 'medium', color: { argb: '1B4332' } },
+          bottom: { style: 'medium', color: { argb: '1B4332' } },
+          left: { style: 'thin', color: { argb: '1B4332' } },
+          right: { style: 'thin', color: { argb: '1B4332' } }
+        };
+      }
+      worksheet.getRow(summaryStartRow).height = 24;
+
+      const buffer = await workbook.xlsx.writeBuffer();
+      saveAs(new Blob([buffer]), `Reporte_Salud_Ocupacional_La_Rosaliera_${new Date().toISOString().split('T')[0]}.xlsx`);
+      triggerToast("Reporte Excel generado con éxito", "success");
+    } catch (err) {
+      console.error("Excel generation error:", err);
+      triggerToast("Error al exportar archivo Excel", "error");
     }
   };
 
-  // Trigger admin reload on tab change
-  useEffect(() => {
-    if (dashboardTab === 'admin' && userProfile?.rol === 'admin') {
-      handleLoadAdminPanel();
+  // Calculate Statistics dynamically
+  const atencionesDelMes = todasAtenciones.filter(at => {
+    return at.fecha.substring(0, 7) === mesSelector;
+  });
+
+  const totalConsultas = atencionesDelMes.length;
+  let totalAccidentes = 0;
+  let totalDiasReposo = 0;
+  let countMasculino = 0;
+  let countFemenino = 0;
+  let countNuevos = 0;
+  let countControles = 0;
+
+  // Age accumulators
+  let sumEdad = 0;
+  let countWithEdad = 0;
+
+  // Vitals accumulators
+  let sumTemp = 0;
+  let countTemp = 0;
+  let sumSaturacion = 0;
+  let countSaturacion = 0;
+  let sumPulso = 0;
+  let countPulso = 0;
+  let sumSys = 0;
+  let sumDia = 0;
+  let countPA = 0;
+
+  const categorizacionMapa: { [key: string]: number } = {};
+  const diagnosticosMapa: { [key: string]: number } = {};
+  const areasMapa: { [key: string]: number } = {};
+
+  atencionesDelMes.forEach(at => {
+    if (at.tipoEvento === 'Accidente Laboral' || at.tipoEvento === 'Incidente Laboral') {
+      totalAccidentes++;
     }
-  }, [dashboardTab]);
+    if (at.reposo === 'Sí' && at.diasReposo) {
+      totalDiasReposo += at.diasReposo;
+    }
+    const cat = at.categoriaAtencion || 'Otro';
+    categorizacionMapa[cat] = (categorizacionMapa[cat] || 0) + 1;
+
+    if (at.sexo === 'Masculino') countMasculino++;
+    else if (at.sexo === 'Femenino') countFemenino++;
+
+    if (at.nuevo === 'Sí') countNuevos++;
+    else countControles++;
+
+    const edadNum = Number(at.edad);
+    if (!isNaN(edadNum) && edadNum > 0) {
+      sumEdad += edadNum;
+      countWithEdad++;
+    }
+
+    const tempVal = parseFloat(at.signosVitales?.temp || '');
+    if (!isNaN(tempVal) && tempVal > 0) {
+      sumTemp += tempVal;
+      countTemp++;
+    }
+    const satVal = parseFloat(at.signosVitales?.saturacion || '');
+    if (!isNaN(satVal) && satVal > 0) {
+      sumSaturacion += satVal;
+      countSaturacion++;
+    }
+    const pulsoVal = parseFloat(at.signosVitales?.pulso || '');
+    if (!isNaN(pulsoVal) && pulsoVal > 0) {
+      sumPulso += pulsoVal;
+      countPulso++;
+    }
+    const paVal = at.signosVitales?.pa || '';
+    const paMatch = paVal.match(/(\d+)\s*[\/\-]\s*(\d+)/);
+    if (paMatch) {
+      sumSys += parseInt(paMatch[1]);
+      sumDia += parseInt(paMatch[2]);
+      countPA++;
+    }
+
+    const diag = (at.diagnostico || '').trim();
+    if (diag) {
+      const norm = diag.toLowerCase();
+      diagnosticosMapa[norm] = (diagnosticosMapa[norm] || 0) + 1;
+    }
+
+    const area = (at.ubicacion || 'No especificada').trim();
+    areasMapa[area] = (areasMapa[area] || 0) + 1;
+  });
+
+  const categoriasOrdenadas = Object.entries(categorizacionMapa).sort((a, b) => b[1] - a[1]);
+  const edadPromedio = countWithEdad > 0 ? Math.round(sumEdad / countWithEdad) : 0;
+  const promedioTemp = countTemp > 0 ? (sumTemp / countTemp).toFixed(1) : '0';
+  const promedioSaturacion = countSaturacion > 0 ? Math.round(sumSaturacion / countSaturacion) : 0;
+  const promedioPulso = countPulso > 0 ? Math.round(sumPulso / countPulso) : 0;
+  const promedioPA = countPA > 0 ? `${Math.round(sumSys / countPA)}/${Math.round(sumDia / countPA)}` : '';
+
+  const diagsOrdenadosRaw = Object.entries(diagnosticosMapa).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const topDiagnosticos = diagsOrdenadosRaw.map(([norm, cant]) => {
+    const original = atencionesDelMes.find(at => (at.diagnostico || '').trim().toLowerCase() === norm)?.diagnostico || norm;
+    return { name: original, count: cant };
+  });
+
+  const areasOrdenadas = Object.entries(areasMapa).sort((a, b) => b[1] - a[1]).slice(0, 5);
+
+  const CHART_COLORS = [
+    '#10b981', '#3b82f6', '#f59e0b', '#ef4444', 
+    '#8b5cf6', '#ec4899', '#06b6d4', '#f97316', 
+    '#14532d', '#64748b'
+  ];
+
+  // Selected Active Atencion detailed preview
+  const selectedAtencion = todasAtenciones.find(at => at.id === selectedAtencionId);
 
   return (
-    <div className="bg-slate-50 min-h-screen text-slate-800 font-sans pb-12 antialiased">
+    <div className="bg-slate-50/50 min-h-screen text-slate-800 antialiased font-sans pb-16">
       {/* Toast Notification */}
-      {toast && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 animate-fade-in flex items-center gap-2 px-5 py-3.5 rounded-2xl shadow-xl font-bold text-sm bg-slate-900 text-white max-w-[90%] md:max-w-md border border-slate-800">
-          <div className="shrink-0">
-            {toast.type === 'success' && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
-            {toast.type === 'error' && <AlertTriangle className="w-4 h-4 text-rose-400" />}
-            {toast.type === 'warning' && <AlertTriangle className="w-4 h-4 text-amber-400" />}
-            {toast.type === 'info' && <Activity className="w-4 h-4 text-indigo-400" />}
-          </div>
-          <span className="leading-snug">{toast.message}</span>
-        </div>
-      )}
-
-      {/* Navigation Header */}
-      <nav className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-100 px-6 py-4 flex justify-between items-center shadow-sm">
-        <div className="flex items-center gap-2.5 select-none">
-          <PagoYaLogo size="sm" withText={true} textColor="text-slate-900" />
-          {userProfile && (
-            <span className={`text-[9px] font-black uppercase px-2.5 py-0.5 rounded-full border tracking-wide select-none ${
-              userProfile.rol === 'admin' ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-            }`}>
-              {userProfile.rol}
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2 flex-wrap justify-end">
-          {/* Real-time BCV Exchange Rates */}
-          {bcvRates && (
-            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200/80 rounded-full px-3 py-1.5 text-[10px] font-extrabold text-slate-700 font-mono shadow-xs select-none">
-              <span className="text-[8px] font-sans font-black text-slate-450 uppercase tracking-wider mr-0.5">BCV</span>
-              <span className="text-emerald-600 font-sans font-black">$</span>
-              <span>{bcvRates.usd.toFixed(2)}</span>
-              <span className="text-slate-300 mx-0.5 font-sans font-normal">|</span>
-              <span className="text-blue-600 font-sans font-black">€</span>
-              <span>{bcvRates.eur.toFixed(2)}</span>
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            initial={{ opacity: 0, y: -20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -20 }}
+            className={`fixed top-5 right-5 z-50 p-4 rounded-2xl shadow-xl border text-sm font-semibold flex items-center justify-between gap-3 max-w-sm w-full ${
+              toast.type === 'success' 
+                ? 'bg-emerald-50 border-emerald-300 text-emerald-900' 
+                : toast.type === 'error' 
+                  ? 'bg-red-50 border-red-300 text-red-950' 
+                  : 'bg-sky-50 border-sky-300 text-sky-900'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              {toast.type === 'success' && <CheckCircle className="w-5 h-5 text-emerald-600" />}
+              {toast.type === 'error' && <AlertTriangle className="w-5 h-5 text-red-600" />}
+              {toast.type === 'info' && <Info className="w-5 h-5 text-sky-600" />}
+              <span>{toast.message}</span>
             </div>
-          )}
+            <button className="text-slate-400 hover:text-slate-600" onClick={() => setToast(null)}>
+              <X className="w-4 h-4" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-          {/* Database Status */}
-          <div className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border text-xs font-bold transition-all duration-300 ${
-            dbStatus.status === 'connected' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-            dbStatus.status === 'error' ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-amber-50 text-amber-700 border-amber-200'
-          }`}>
-            <span className={`w-2 h-2 rounded-full ${
-              dbStatus.status === 'connected' ? 'bg-emerald-500 animate-pulse' :
-              dbStatus.status === 'error' ? 'bg-rose-500' : 'bg-amber-500 animate-ping'
-            }`} />
-            <span>{dbStatus.text}</span>
-          </div>
-        </div>
-      </nav>
-
-      {/* Main Content Area */}
-      <main className="max-w-lg mx-auto p-4 md:p-6 mt-4 space-y-6">
-
-        {/* ==========================================
-             VIEW: CLIENT / DEUDOR
-             ========================================== */}
-        {currentView === 'deudor' && (
-          <div className="space-y-6 animate-fade-in-up">
-            {/* Merchant Details Box */}
-            <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-xl shadow-slate-100/50">
-              <div className="flex items-center gap-2 mb-4.5 border-b border-slate-100 pb-3">
-                <PagoYaLogo size="sm" />
-                <h2 className="text-xs font-black text-slate-400 uppercase tracking-widest">Datos para Pago Móvil</h2>
-              </div>
-
-              {merchantProfile ? (
-                <div className="space-y-3">
-                  {/* Business Name */}
-                  <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-100 flex justify-between items-center">
-                    <div>
-                      <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Beneficiario</p>
-                      <p className="font-extrabold text-slate-800 text-sm">{merchantProfile.full_name || 'Comercio Registrado'}</p>
-                    </div>
-                  </div>
-
-                  {/* Banco */}
-                  <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-100 flex justify-between items-center">
-                    <div>
-                      <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Banco Destino</p>
-                      <p className="font-extrabold text-slate-800 text-sm">{merchantProfile.banco || 'No indicado'}</p>
-                    </div>
-                    {merchantProfile.banco && (
-                      <button
-                        type="button"
-                        onClick={() => copyToClipboard(merchantProfile.banco || '', 'banco')}
-                        className="text-emerald-600 font-black text-xs bg-emerald-50 px-4 py-2 rounded-xl hover:bg-emerald-100 transition"
-                      >
-                        {copiedStates['banco'] ? 'Copiado!' : 'Copiar'}
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Teléfono */}
-                  <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-100 flex justify-between items-center">
-                    <div>
-                      <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Número de Teléfono</p>
-                      <p className="font-extrabold text-slate-800 text-sm">{merchantProfile.telefono || 'No indicado'}</p>
-                    </div>
-                    {merchantProfile.telefono && (
-                      <button
-                        type="button"
-                        onClick={() => copyToClipboard(merchantProfile.telefono || '', 'telefono')}
-                        className="text-emerald-600 font-black text-xs bg-emerald-50 px-4 py-2 rounded-xl hover:bg-emerald-100 transition"
-                      >
-                        {copiedStates['telefono'] ? 'Copiado!' : 'Copiar'}
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Cedula */}
-                  <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-100 flex justify-between items-center">
-                    <div>
-                      <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Cédula o RIF</p>
-                      <p className="font-extrabold text-slate-800 text-sm">{merchantProfile.cedula || 'No indicado'}</p>
-                    </div>
-                    {merchantProfile.cedula && (
-                      <button
-                        type="button"
-                        onClick={() => copyToClipboard(merchantProfile.cedula || '', 'cedula')}
-                        className="text-emerald-600 font-black text-xs bg-emerald-50 px-4 py-2 rounded-xl hover:bg-emerald-100 transition"
-                      >
-                        {copiedStates['cedula'] ? 'Copiado!' : 'Copiar'}
-                      </button>
-                    )}
-                  </div>
-
-                  {/* QR Code trigger button for deudor */}
-                  {merchantProfile.telefono && merchantProfile.banco && (
-                    <button
-                      type="button"
-                      onClick={() => setShowQrModal(true)}
-                      className="w-full mt-2 bg-slate-950 text-white font-extrabold text-xs py-3.5 rounded-2xl shadow hover:bg-slate-800 active:scale-98 transition flex items-center justify-center gap-2"
-                    >
-                      <QrCode className="w-4 h-4 text-emerald-400 animate-pulse" />
-                      <span>Mostrar Código QR para Escanear</span>
-                    </button>
-                  )}
-                </div>
+      <div className="max-w-6xl mx-auto px-4 py-6 md:py-10">
+        {/* CABECERA */}
+        <header className="bg-white rounded-3xl shadow-sm p-6 mb-8 border border-green-100 flex flex-col md:flex-row justify-between items-center gap-6">
+          <div 
+            className="flex items-center gap-4 cursor-pointer group" 
+            onClick={() => logoInputRef.current?.click()}
+            title="Haga clic para cambiar el logotipo"
+          >
+            <input 
+              type="file" 
+              ref={logoInputRef} 
+              accept="image/*" 
+              className="hidden" 
+              onChange={handleLogoFileSelect} 
+            />
+            <div className="w-16 h-16 rounded-2xl overflow-hidden shadow-sm border border-slate-100 flex-shrink-0 bg-white flex items-center justify-center relative">
+              {logoBase64 ? (
+                <img src={logoBase64} className="w-full h-full object-contain" alt="Logo" />
               ) : (
-                <div className="py-6 flex flex-col items-center justify-center text-slate-400 gap-2">
-                  <Loader2 className="w-6 h-6 animate-spin text-emerald-500" />
-                  <p className="text-xs font-bold text-slate-400">Consultando datos del comercio...</p>
+                <div className="w-full h-full flex items-center justify-center bg-green-50 text-green-600">
+                  <Stethoscope className="w-8 h-8" />
                 </div>
               )}
-            </div>
-
-            {/* Link Used Warning Block */}
-            {isLinkUsed && (
-              <div className="bg-amber-50 border border-amber-200 rounded-3xl p-6 text-center shadow-md animate-pulse">
-                <div className="w-12 h-12 bg-amber-100 text-amber-600 rounded-full flex items-center justify-center mx-auto mb-3">
-                  <AlertTriangle className="w-6 h-6" />
-                </div>
-                <h3 className="font-black text-amber-800 text-sm">Este enlace de cobro ya fue procesado</h3>
-                <p className="text-xs text-amber-600 mt-1 leading-relaxed">
-                  El pago ya fue reportado y verificado en nuestro sistema. Para realizar otra transacción, por favor solicita un nuevo link al comercio.
-                </p>
+              <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition text-white text-[10px] font-bold">
+                Cambiar
               </div>
+            </div>
+            <div>
+              <h1 className="text-xl md:text-2xl font-black text-green-900 tracking-tight leading-tight">Agropecuaria La Rosaliera</h1>
+              <p className="text-sm font-semibold text-green-600 flex items-center gap-1.5">
+                <Activity className="w-4 h-4" />
+                Servicio de Salud Ocupacional
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <span 
+              className={`text-xs font-bold px-3 py-1.5 rounded-full flex items-center gap-1.5 transition ${
+                dbStatus.status === 'connected' 
+                  ? 'bg-green-50 text-green-700 border border-green-200' 
+                  : dbStatus.status === 'connecting'
+                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                    : 'bg-red-50 text-red-600 border border-red-200'
+              }`}
+            >
+              <Cloud className="w-3.5 h-3.5 animate-pulse" />
+              {dbStatus.text}
+            </span>
+          </div>
+        </header>
+
+        {/* PESTAÑAS */}
+        <nav className="flex gap-2 mb-6 bg-white p-2 rounded-2xl shadow-sm border border-slate-100 overflow-x-auto relative">
+          <button 
+            id="tab-registro"
+            onClick={() => setCurrentTab('registro')} 
+            className={`relative flex-1 py-3 px-4 text-center rounded-xl text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition-colors duration-200 cursor-pointer z-10 ${
+              currentTab === 'registro' 
+                ? 'text-white' 
+                : 'text-slate-600 hover:text-green-700 hover:bg-green-50/50'
+            }`}
+          >
+            {currentTab === 'registro' && (
+              <motion.span
+                layoutId="activeTab"
+                className="absolute inset-0 bg-green-600 rounded-xl shadow-md -z-10"
+                transition={{ type: "spring", stiffness: 320, damping: 25 }}
+              />
             )}
+            <Stethoscope className="w-4 h-4" />
+            Nueva Atención
+          </button>
+          <button 
+            id="tab-historial"
+            onClick={() => setCurrentTab('historial')} 
+            className={`relative flex-1 py-3 px-4 text-center rounded-xl text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition-colors duration-200 cursor-pointer z-10 ${
+              currentTab === 'historial' 
+                ? 'text-white' 
+                : 'text-slate-600 hover:text-green-700 hover:bg-green-50/50'
+            }`}
+          >
+            {currentTab === 'historial' && (
+              <motion.span
+                layoutId="activeTab"
+                className="absolute inset-0 bg-green-600 rounded-xl shadow-md -z-10"
+                transition={{ type: "spring", stiffness: 320, damping: 25 }}
+              />
+            )}
+            <Clock className="w-4 h-4" />
+            Historial ({todasAtenciones.length})
+          </button>
+          <button 
+            id="tab-estadisticas"
+            onClick={() => setCurrentTab('estadisticas')} 
+            className={`relative flex-1 py-3 px-4 text-center rounded-xl text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap transition-colors duration-200 cursor-pointer z-10 ${
+              currentTab === 'estadisticas' 
+                ? 'text-white' 
+                : 'text-slate-600 hover:text-green-700 hover:bg-green-50/50'
+            }`}
+          >
+            {currentTab === 'estadisticas' && (
+              <motion.span
+                layoutId="activeTab"
+                className="absolute inset-0 bg-green-600 rounded-xl shadow-md -z-10"
+                transition={{ type: "spring", stiffness: 320, damping: 25 }}
+              />
+            )}
+            <TrendingUp className="w-4 h-4" />
+            Estadísticas
+          </button>
+        </nav>
 
-            {/* Client Payment Form */}
-            {!isLinkUsed && (
-              <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-xl shadow-slate-100/50">
-                <div className="flex items-center gap-2.5 mb-5 border-b border-slate-100 pb-3">
-                  <BookOpen className="w-5 h-5 text-emerald-500" />
-                  <h2 className="text-xs font-black text-slate-400 uppercase tracking-widest">Detalles de tu Pago</h2>
-                </div>
-
-                <form onSubmit={handleClientSubmitPago} className="space-y-4">
-                  {/* Nombre */}
-                  <div>
-                    <label className="block text-xs font-bold text-slate-400 mb-1 ml-1">Tu Nombre Completo</label>
-                    <input
-                      type="text"
-                      required
-                      value={clientName}
-                      onChange={(e) => setClientName(e.target.value)}
-                      placeholder="Ej. Juan Pérez"
-                      className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all duration-300"
-                    />
+        {/* CONTENIDOS */}
+        <div className="space-y-6">
+          {/* TAB 1: REGISTRO */}
+          {currentTab === 'registro' && (
+            <motion.div 
+              variants={containerVariants}
+              initial="hidden"
+              animate="visible"
+              className="space-y-6"
+            >
+              <form onSubmit={handleFormSubmit} className="space-y-6">
+                {/* Datos del Registro */}
+                <motion.div variants={cardVariants} className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100">
+                  <div className="flex items-center justify-between border-b pb-4 mb-4">
+                    <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2">
+                      <Calendar className="w-5 h-5 text-green-600" />
+                      Datos del Registro
+                    </h2>
+                    {editandoId && (
+                      <span className="text-xs bg-amber-100 text-amber-800 px-3 py-1 rounded-full font-bold uppercase tracking-wider flex items-center gap-1">
+                        <Edit className="w-3.5 h-3.5" />
+                        Modo Edición
+                      </span>
+                    )}
                   </div>
-
-                  {/* Concepto */}
-                  <div>
-                    <label className="block text-xs font-bold text-slate-400 mb-1 ml-1">Concepto del Pago</label>
-                    <input
-                      type="text"
-                      required
-                      value={clientConcept}
-                      onChange={(e) => setClientConcept(e.target.value)}
-                      placeholder="Ej. Compra de mercadería #401"
-                      className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all duration-300"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3.5">
-                    {/* Monto */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div>
-                      <div className="flex justify-between items-center mb-1 ml-1">
-                        <label className="block text-xs font-bold text-slate-400">Monto (Bs)</label>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowConverter(true);
-                            setConverterTab('calc');
-                          }}
-                          className="text-slate-600 hover:text-slate-700 font-extrabold text-[10px] tracking-tight bg-slate-50 hover:bg-slate-100 border border-slate-200/50 px-2 py-0.5 rounded-lg flex items-center gap-1 active:scale-95 transition"
-                          title="Usar calculadora básica"
-                        >
-                          <Calculator className="w-2.5 h-2.5" />
-                          <span>Calculadora</span>
-                        </button>
-                      </div>
-                      <input
-                        type="number"
-                        step="any"
-                        required
-                        value={clientMonto}
-                        onChange={(e) => setClientMonto(e.target.value)}
-                        placeholder="Ej. 1500"
-                        className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all duration-300"
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">N° Atención</label>
+                      <input 
+                        type="text" 
+                        value={numAtencion}
+                        onChange={(e) => setNumAtencion(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 font-mono font-bold text-slate-700 focus:outline-none" 
+                        placeholder="Correlativo"
                       />
                     </div>
-
-                    {/* Referencia */}
                     <div>
-                      <label className="block text-xs font-bold text-slate-400 mb-1 ml-1">Últimos 6 dígitos Ref.</label>
-                      <input
-                        type="text"
-                        required
-                        pattern="[0-9]*"
-                        maxLength={10}
-                        value={clientReferencia}
-                        onChange={(e) => setClientReferencia(e.target.value.replace(/\D/g, ''))}
-                        placeholder="Ej. 352524"
-                        className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all duration-300"
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Fecha</label>
+                      <input 
+                        type="date" 
+                        required 
+                        value={fecha}
+                        onChange={(e) => setFecha(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl px-4 py-2 focus:ring-2 focus:ring-green-500 focus:outline-none" 
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Hora</label>
+                      <input 
+                        type="time" 
+                        required 
+                        value={hora}
+                        onChange={(e) => setHora(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl px-4 py-2 focus:ring-2 focus:ring-green-500 focus:outline-none" 
                       />
                     </div>
                   </div>
+                </motion.div>
 
-                  {/* Drag and Drop File Selector */}
-                  <div className="space-y-2">
-                    <label className="block text-xs font-bold text-slate-400 mb-1 ml-1">Capture o Comprobante de Pago</label>
-                    
-                    {clientPreviewUrl ? (
-                      <div className="relative rounded-2xl overflow-hidden border-2 border-emerald-500 shadow-md">
-                        <img src={clientPreviewUrl} alt="Vista previa del capture" className="w-full h-44 object-cover" />
-                        <button
-                          type="button"
-                          onClick={removeSelectedFile}
-                          className="absolute top-3 right-3 bg-red-500 text-white p-2 rounded-full shadow-lg hover:bg-red-600 transition duration-200 hover:scale-110 active:scale-90"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ) : (
-                      <div
-                        onDragEnter={handleDrag}
-                        onDragOver={handleDrag}
-                        onDragLeave={handleDrag}
-                        onDrop={handleDrop}
-                        className={`w-full h-36 border-2 border-dashed rounded-3xl flex flex-col items-center justify-center cursor-pointer transition-all duration-300 ${
-                          dragActive
-                            ? 'border-emerald-500 bg-emerald-50/50'
-                            : 'border-slate-300 bg-slate-50 hover:bg-slate-100 hover:border-emerald-400'
-                        }`}
+                {/* Identificación del Trabajador */}
+                <motion.div variants={cardVariants} className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100">
+                  <h2 className="text-lg font-bold text-slate-800 border-b pb-4 mb-4 flex items-center gap-2">
+                    <User className="w-5 h-5 text-green-600" />
+                    Identificación del Trabajador
+                  </h2>
+                  <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Cédula</label>
+                      <input 
+                        type="text" 
+                        placeholder="Ej. 12345678" 
+                        required 
+                        value={cedula}
+                        onChange={(e) => setCedula(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl px-4 py-2 focus:ring-2 focus:ring-green-500 outline-none" 
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Nombres</label>
+                      <input 
+                        type="text" 
+                        required 
+                        value={nombre}
+                        onChange={(e) => setNombre(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl px-4 py-2 focus:ring-2 focus:ring-green-500 outline-none" 
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Apellidos</label>
+                      <input 
+                        type="text" 
+                        required 
+                        value={apellido}
+                        onChange={(e) => setApellido(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl px-4 py-2 focus:ring-2 focus:ring-green-500 outline-none" 
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Paciente Nuevo</label>
+                      <select 
+                        value={nuevo}
+                        onChange={(e) => setNuevo(e.target.value as 'Sí' | 'No')}
+                        className="w-full border border-slate-300 rounded-xl px-4 py-2 bg-white"
                       >
-                        <input
-                          type="file"
-                          id="capture-file-input"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={handleFileChange}
+                        <option value="Sí">Sí, primera vez</option>
+                        <option value="No">No, recurrente</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Edad</label>
+                      <input 
+                        type="number" 
+                        value={edad}
+                        onChange={(e) => setEdad(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl px-4 py-2 focus:ring-2 focus:ring-green-500 outline-none" 
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Sexo</label>
+                      <select 
+                        value={sexo}
+                        onChange={(e) => setSexo(e.target.value as 'M' | 'F' | '')}
+                        className="w-full border border-slate-300 rounded-xl px-4 py-2 bg-white"
+                      >
+                        <option value="">Seleccione</option>
+                        <option value="M">Masculino</option>
+                        <option value="F">Femenino</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Teléfono</label>
+                      <input 
+                        type="tel" 
+                        value={telefono}
+                        onChange={(e) => setTelefono(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl px-4 py-2 focus:ring-2 focus:ring-green-500 outline-none" 
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Área / Cargo</label>
+                      <input 
+                        type="text" 
+                        placeholder="Ej. Operaciones / Vaquero" 
+                        value={ubicacion}
+                        onChange={(e) => setUbicacion(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl px-4 py-2 focus:ring-2 focus:ring-green-500 outline-none" 
+                      />
+                    </div>
+                    <div className="md:col-span-4">
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Dirección / Residencia</label>
+                      <input 
+                        type="text" 
+                        placeholder="Lugar de procedencia" 
+                        value={residencia}
+                        onChange={(e) => setResidencia(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl px-4 py-2 focus:ring-2 focus:ring-green-500 outline-none" 
+                      />
+                    </div>
+                  </div>
+                </motion.div>
+
+                {/* Motivo y Profesional */}
+                <motion.div variants={cardVariants} className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100">
+                  <h2 className="text-lg font-bold text-slate-800 border-b pb-4 mb-4 flex items-center gap-2">
+                    <UserCheck className="w-5 h-5 text-green-600" />
+                    Motivo y Profesional
+                  </h2>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Profesional</label>
+                      <select 
+                        value={tipoProfesional}
+                        onChange={(e) => setTipoProfesional(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl px-4 py-2 bg-white"
+                      >
+                        <option value="Médico Ocupacional">Médico Ocupacional</option>
+                        <option value="Enfermero(a)">Enfermero(a)</option>
+                        <option value="Paramédico">Paramédico</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Nombre del Profesional</label>
+                      <input 
+                        type="text" 
+                        required 
+                        value={nombreProfesional}
+                        onChange={(e) => setNombreProfesional(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl px-4 py-2 focus:ring-2 focus:ring-green-500 outline-none" 
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Especialidad</label>
+                      <input 
+                        type="text" 
+                        placeholder="Ej. Medicina General / Ocupacional" 
+                        value={especialidad}
+                        onChange={(e) => setEspecialidad(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl px-4 py-2 focus:ring-2 focus:ring-green-500 outline-none" 
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Tipo Consulta</label>
+                      <select 
+                        value={tipoConsulta}
+                        onChange={(e) => setTipoConsulta(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl px-4 py-2 bg-white"
+                      >
+                        <option value="Primera vez">Primera vez</option>
+                        <option value="Control">Control</option>
+                        <option value="Emergencia">Emergencia</option>
+                      </select>
+                    </div>
+                    <div className="md:col-span-2">
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1 text-red-600">Clasificación / Patología *</label>
+                      <select 
+                        required 
+                        value={categoriaAtencion}
+                        onChange={(e) => setCategoriaAtencion(e.target.value)}
+                        className="w-full border-2 border-green-200 rounded-xl px-4 py-2 bg-green-50/50 font-bold text-green-900 focus:outline-none focus:ring-2 focus:ring-green-500"
+                      >
+                        <option value="">-- Seleccione --</option>
+                        <option value="Síndrome Viral">Síndrome Viral</option>
+                        <option value="Control de Presión Arterial">Control de Presión Arterial</option>
+                        <option value="Heridas y Traumas Laborales">Heridas y Traumas Laborales</option>
+                        <option value="Consulta General">Consulta General</option>
+                        <option value="Sintomático Respiratorio">Sintomático Respiratorio</option>
+                        <option value="Patología Digestiva">Patología Digestiva</option>
+                        <option value="Osteomuscular">Osteomuscular</option>
+                        <option value="Pre Vacacional">Pre Vacacional</option>
+                        <option value="Post Vacacional">Post Vacacional</option>
+                        <option value="Pre Empleo">Pre Empleo</option>
+                        <option value="Otro">Otro</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="mb-4">
+                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Motivo / Síntomas</label>
+                    <textarea 
+                      rows={2} 
+                      value={motivo}
+                      onChange={(e) => setMotivo(e.target.value)}
+                      className="w-full border border-slate-300 rounded-xl px-4 py-2 resize-none focus:ring-2 focus:ring-green-500 outline-none" 
+                    />
+                  </div>
+                  <div className="bg-amber-50 rounded-2xl p-4 border border-amber-200">
+                    <label className="block text-xs font-bold text-amber-800 uppercase mb-2">¿Evento relacionado al trabajo?</label>
+                    <select 
+                      value={tipoEvento}
+                      onChange={(e) => setTipoEvento(e.target.value)}
+                      className="w-full border border-amber-300 rounded-xl px-4 py-2 bg-white"
+                    >
+                      <option value="Enfermedad Común">No, enfermedad común</option>
+                      <option value="Accidente Laboral">Sí, Accidente Laboral</option>
+                      <option value="Incidente Laboral">Sí, Incidente Laboral</option>
+                      <option value="Enfermedad Ocupacional">Sí, Enfermedad Ocupacional</option>
+                    </select>
+                    {tipoEvento !== 'Enfermedad Común' && (
+                      <motion.div 
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        className="mt-3"
+                      >
+                        <label className="block text-xs font-bold text-amber-800 uppercase mb-1">Describa el evento</label>
+                        <textarea 
+                          rows={2} 
+                          required
+                          value={detalleEvento}
+                          onChange={(e) => setDetalleEvento(e.target.value)}
+                          className="w-full border border-amber-300 rounded-xl px-4 py-2 resize-none focus:ring-2 focus:ring-amber-500 outline-none" 
                         />
-                        <label htmlFor="capture-file-input" className="w-full h-full flex flex-col items-center justify-center cursor-pointer text-center p-4">
-                          <Upload className="w-8 h-8 text-slate-400 mb-2" />
-                          <span className="text-slate-600 text-xs font-black">Toca para adjuntar Capture</span>
-                          <span className="text-[10px] text-slate-400 mt-1">Arrastra o selecciona (Formatos JPG, PNG, WEBP - Máx. 5MB)</span>
+                      </motion.div>
+                    )}
+                  </div>
+                </motion.div>
+
+                {/* Signos Vitales */}
+                <motion.div variants={cardVariants} className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100">
+                  <h2 className="text-lg font-bold text-slate-800 border-b pb-4 mb-4 flex items-center gap-2">
+                    <Activity className="w-5 h-5 text-green-600" />
+                    Signos Vitales
+                  </h2>
+                  <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">P.A. (mmHg)</label>
+                      <input 
+                        type="text" 
+                        placeholder="120/80" 
+                        value={pa}
+                        onChange={(e) => setPa(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-green-500 outline-none" 
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Pulso (lpm)</label>
+                      <input 
+                        type="number" 
+                        placeholder="72" 
+                        value={pulso}
+                        onChange={(e) => setPulso(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-green-500 outline-none" 
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Temp (°C)</label>
+                      <input 
+                        type="number" 
+                        step="0.1" 
+                        placeholder="36.5" 
+                        value={temp}
+                        onChange={(e) => setTemp(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-green-500 outline-none" 
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Sat O2 (%)</label>
+                      <input 
+                        type="number" 
+                        placeholder="98" 
+                        value={saturacion}
+                        onChange={(e) => setSaturacion(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-green-500 outline-none" 
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Peso (kg)</label>
+                      <input 
+                        type="number" 
+                        step="0.1" 
+                        placeholder="70" 
+                        value={peso}
+                        onChange={(e) => setPeso(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-green-500 outline-none" 
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Talla (m)</label>
+                      <input 
+                        type="number" 
+                        step="0.01" 
+                        placeholder="1.75" 
+                        value={talla}
+                        onChange={(e) => setTalla(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-green-500 outline-none" 
+                      />
+                    </div>
+                  </div>
+                </motion.div>
+
+                {/* Diagnóstico y Plan */}
+                <motion.div variants={cardVariants} className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100">
+                  <h2 className="text-lg font-bold text-slate-800 border-b pb-4 mb-4 flex items-center gap-2">
+                    <FileText className="w-5 h-5 text-green-600" />
+                    Diagnóstico y Plan
+                  </h2>
+                  <div className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Hallazgos Examen Físico</label>
+                      <textarea 
+                        rows={2} 
+                        value={hallazgos}
+                        onChange={(e) => setHallazgos(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl px-4 py-2 resize-none focus:ring-2 focus:ring-green-500 outline-none" 
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1 text-red-600">Diagnóstico Médico *</label>
+                      <textarea 
+                        required 
+                        rows={2} 
+                        value={diagnostico}
+                        onChange={(e) => setDiagnostico(e.target.value)}
+                        className="w-full border-2 border-slate-300 rounded-xl px-4 py-2 resize-none font-medium focus:ring-2 focus:ring-green-500 outline-none" 
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Tratamiento e Indicaciones</label>
+                      <textarea 
+                        rows={2} 
+                        value={tratamiento}
+                        onChange={(e) => setTratamiento(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl px-4 py-2 resize-none focus:ring-2 focus:ring-green-500 outline-none" 
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Exámenes Solicitados</label>
+                      <input 
+                        type="text" 
+                        placeholder="Ej. Perfil 20, Rx de Tórax" 
+                        value={examenes}
+                        onChange={(e) => setExamenes(e.target.value)}
+                        className="w-full border border-slate-300 rounded-xl px-4 py-2 focus:ring-2 focus:ring-green-500 outline-none" 
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
+                    <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200">
+                      <label className="block text-xs font-bold text-slate-700 uppercase mb-2">¿Reposo Médico?</label>
+                      <div className="flex gap-6 mb-2">
+                        <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                          <input 
+                            type="radio" 
+                            name="reposo" 
+                            value="No" 
+                            checked={reposo === 'No'} 
+                            onChange={() => setReposo('No')} 
+                            className="accent-green-600" 
+                          /> 
+                          No
+                        </label>
+                        <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                          <input 
+                            type="radio" 
+                            name="reposo" 
+                            value="Sí" 
+                            checked={reposo === 'Sí'} 
+                            onChange={() => setReposo('Sí')} 
+                            className="accent-green-600" 
+                          /> 
+                          Sí
                         </label>
                       </div>
-                    )}
+                      {reposo === 'Sí' && (
+                        <motion.div
+                          initial={{ opacity: 0, scale: 0.95 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                        >
+                          <input 
+                            type="number" 
+                            placeholder="N° de Días de reposo" 
+                            required
+                            value={diasReposo}
+                            onChange={(e) => setDiasReposo(e.target.value)}
+                            className="w-full mt-3 border rounded-xl px-4 py-2 focus:ring-2 focus:ring-green-500 bg-white outline-none" 
+                          />
+                        </motion.div>
+                      )}
+                    </div>
+                    <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200">
+                      <label className="block text-xs font-bold text-slate-700 uppercase mb-2">Próximo Control</label>
+                      <input 
+                        type="date" 
+                        value={proxControl}
+                        onChange={(e) => setProxControl(e.target.value)}
+                        className="w-full border rounded-xl px-4 py-2 focus:ring-2 focus:ring-green-500 bg-white outline-none" 
+                      />
+                    </div>
                   </div>
-
-                  {/* Submit Button */}
-                  <button
-                    type="submit"
-                    disabled={isSubmittingPago}
-                    className="w-full bg-slate-950 text-white py-4 rounded-2xl font-black text-base shadow-lg shadow-slate-900/10 hover:bg-slate-800 active:scale-98 transition flex items-center justify-center gap-2"
-                  >
-                    {isSubmittingPago ? (
-                      <>
-                        <Loader2 className="w-5 h-5 animate-spin" />
-                        <span>Enviando notificación...</span>
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle2 className="w-5 h-5" />
-                        <span>Enviar Notificación</span>
-                      </>
-                    )}
-                  </button>
-                </form>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ==========================================
-             VIEW: LOGIN / REGISTER (AUTH)
-             ========================================== */}
-        {currentView === 'auth' && (
-          <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-xl shadow-slate-100/50 animate-fade-in-up">
-            <div className="flex flex-col items-center justify-center mb-6 pt-2">
-              <PagoYaLogo size="xl" />
-              <div className="text-center mt-4">
-                <h2 className="text-2xl font-black text-slate-900">
-                  {isRegisterMode ? 'Crear Cuenta de Comercio' : 'Ingresar como Comercio'}
-                </h2>
-                <p className="text-sm text-slate-400 mt-1">
-                  {isRegisterMode
-                    ? 'Configura tus datos para recibir notificaciones y cobros.'
-                    : 'Gestiona tus cobros e ingresos de Pago Móvil en un solo lugar.'}
-                </p>
-              </div>
-            </div>
-
-            <form onSubmit={handleAuthSubmit} className="space-y-4">
-              {/* Name (for register mode) */}
-              {isRegisterMode && (
-                <div>
-                  <label className="block text-xs font-bold text-slate-400 mb-1 ml-1">Tu Nombre o Empresa</label>
-                  <input
-                    type="text"
-                    required
-                    value={authName}
-                    onChange={(e) => setAuthName(e.target.value)}
-                    placeholder="Ej. Inversiones Pérez C.A."
-                    className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all duration-300"
-                  />
-                </div>
-              )}
-
-              {/* Email */}
-              <div>
-                <label className="block text-xs font-bold text-slate-400 mb-1 ml-1">Correo Electrónico</label>
-                <input
-                  type="email"
-                  required
-                  value={authEmail}
-                  onChange={(e) => setAuthEmail(e.target.value)}
-                  placeholder="correo@ejemplo.com"
-                  className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all duration-300"
-                />
-              </div>
-
-              {/* Password */}
-              <div>
-                <label className="block text-xs font-bold text-slate-400 mb-1 ml-1">Contraseña</label>
-                <input
-                  type="password"
-                  required
-                  value={authPassword}
-                  onChange={(e) => setAuthPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all duration-300"
-                />
-              </div>
-
-              {/* Submit */}
-              <button
-                type="submit"
-                disabled={authLoading}
-                className="w-full bg-emerald-500 text-white py-4 rounded-2xl font-black text-base shadow-lg shadow-emerald-500/20 hover:bg-emerald-600 transition active:scale-98 flex items-center justify-center gap-2"
-              >
-                {authLoading ? (
-                  <>
-                    <Loader2 className="w-5 h-5 animate-spin" />
-                    <span>Procesando...</span>
-                  </>
-                ) : (
-                  <span>{isRegisterMode ? 'Registrarme' : 'Iniciar Sesión'}</span>
-                )}
-              </button>
-            </form>
-
-            <div className="text-center mt-6">
-              <span className="text-xs text-slate-400 font-bold">
-                {isRegisterMode ? '¿Ya tienes una cuenta?' : '¿Aún no tienes cuenta?'}
-              </span>
-              <button
-                type="button"
-                onClick={() => setIsRegisterMode(!isRegisterMode)}
-                className="text-xs text-emerald-500 font-black hover:text-emerald-600 transition ml-1 underline"
-              >
-                {isRegisterMode ? 'Inicia Sesión' : 'Regístrate'}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* ==========================================
-             VIEW: MERCHANT DASHBOARD
-             ========================================== */}
-        {currentView === 'dashboard' && (
-          <div className="space-y-6 animate-fade-in-up">
-            {/* Merchant Identity header */}
-            <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-xl shadow-slate-100/50 flex justify-between items-center gap-4">
-              <div className="flex items-center gap-3">
-                <PagoYaLogo size="md" />
-                <div>
-                  <span className="text-[10px] font-bold text-emerald-500 uppercase tracking-widest leading-none">Portal de Control</span>
-                  <h2 className="text-xl font-black text-slate-900 leading-tight">
-                    {userProfile?.full_name || sessionUser?.email?.split('@')[0] || 'Comercio'}
-                  </h2>
-                  <div className="flex gap-1.5 mt-0.5">
-                    <span className="text-[10px] font-black uppercase text-slate-400">
-                      ID: {sessionUser?.id?.substring(0, 8)}...
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="text-red-500 hover:text-red-600 font-bold text-xs bg-red-50 hover:bg-red-100 px-4 py-2.5 rounded-xl transition-all hover:scale-105"
-              >
-                <span className="flex items-center gap-1.5">
-                  <LogOut className="w-3.5 h-3.5" />
-                  Salir
-                </span>
-              </button>
-            </div>
-
-            {/* Dashboard Tabs Selectors */}
-            <div className="bg-slate-200/60 p-1 rounded-2xl flex gap-1 shadow-sm">
-              <button
-                type="button"
-                onClick={() => setDashboardTab('cobros')}
-                className={`flex-1 py-3 text-center font-black text-xs rounded-xl transition ${
-                  dashboardTab === 'cobros'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-500 hover:text-slate-700 hover:bg-white/30'
-                }`}
-              >
-                📋 Cobros
-              </button>
-              <button
-                type="button"
-                onClick={() => setDashboardTab('perfil')}
-                className={`flex-1 py-3 text-center font-black text-xs rounded-xl transition ${
-                  dashboardTab === 'perfil'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-500 hover:text-slate-700 hover:bg-white/30'
-                }`}
-              >
-                ⚙️ Mi Pago Móvil
-              </button>
-              {userProfile?.rol === 'admin' && (
-                <button
-                  type="button"
-                  onClick={() => setDashboardTab('admin')}
-                  className={`flex-1 py-3 text-center font-black text-xs rounded-xl transition ${
-                    dashboardTab === 'admin'
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-500 hover:text-slate-700 hover:bg-white/30'
-                  }`}
-                >
-                  🛡️ Admin
-                </button>
-              )}
-            </div>
-
-            {/* SUB-VIEW: COBROS */}
-            {dashboardTab === 'cobros' && (
-              <div className="space-y-5 animate-fade-in">
-                {/* Sharing unique dynamic payment link */}
-                <div className="bg-gradient-to-r from-emerald-500 to-teal-600 text-white p-5 rounded-3xl shadow-lg shadow-emerald-500/10 space-y-3.5">
-                  <div className="flex items-center gap-2 text-white">
-                    <Smartphone className="w-5 h-5" />
-                    <p className="font-extrabold text-sm uppercase tracking-wide">Tu Link de Cobro Único</p>
-                  </div>
-                  <p className="text-xs text-emerald-50/90 leading-relaxed">
-                    Comparte este enlace a tus clientes por WhatsApp o SMS. Cada enlace generado es de <strong>UN SOLO USO</strong> para mayor seguridad.
-                  </p>
-
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      readOnly
-                      value={shareLinkInput}
-                      className="flex-grow bg-white/20 border border-white/10 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none select-all placeholder-white/50"
+                  <div className="mt-4">
+                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Observaciones Generales</label>
+                    <input 
+                      type="text" 
+                      value={observaciones}
+                      onChange={(e) => setObservaciones(e.target.value)}
+                      className="w-full border border-slate-300 rounded-xl px-4 py-2 focus:ring-2 focus:ring-green-500 outline-none" 
                     />
-                    <button
-                      type="button"
-                      onClick={() => copyToClipboard(shareLinkInput, 'shareLink')}
-                      className="bg-white text-emerald-600 font-black text-xs px-4 py-2.5 rounded-xl transition hover:bg-emerald-50 shadow-md flex items-center gap-1 hover:scale-102 shrink-0"
-                    >
-                      {copiedStates['shareLink'] ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copiedStates['shareLink'] ? '¡Copiado!' : 'Copiar'}</span>
-                    </button>
                   </div>
+                </motion.div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={handleRegenerateLink}
-                      className="bg-white/10 text-white font-bold text-xs py-2.5 rounded-xl hover:bg-white/25 transition border border-white/20 flex items-center justify-center gap-1"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Nuevo Link</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowQrModal(true)}
-                      className="bg-white text-emerald-700 font-extrabold text-xs py-2.5 rounded-xl hover:bg-emerald-50 transition flex items-center justify-center gap-1 shadow-sm"
-                    >
-                      <QrCode className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Ver mi QR</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Historial header */}
-                <div className="flex justify-between items-center px-1 pt-1.5">
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-black text-slate-900 text-base">Historial de Pagos</h3>
-                    <span className="bg-emerald-100 text-emerald-800 font-black text-xs px-2.5 py-0.5 rounded-full">
-                      {pagosList.length}
-                    </span>
-                  </div>
-
-                  {pagosList.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleExportMerchantExcel}
-                      className="flex items-center gap-1.5 bg-slate-900 text-white text-xs font-black px-3.5 py-2 rounded-xl hover:bg-slate-800 transition shadow-sm hover:scale-102"
-                    >
-                      <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>Excel</span>
-                    </button>
-                  )}
-                </div>
-
-                {/* History list */}
-                <div className="space-y-3">
-                  {isPagosLoading ? (
-                    <div className="py-12 flex flex-col items-center text-slate-400 gap-2.5">
-                      <Loader2 className="w-8 h-8 animate-spin text-emerald-500" />
-                      <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Consultando historial...</p>
-                    </div>
-                  ) : pagosList.length === 0 ? (
-                    <div className="bg-white rounded-3xl p-10 border border-slate-100 shadow text-center text-slate-400 flex flex-col items-center justify-center gap-3">
-                      <div className="w-16 h-16 bg-slate-50 text-slate-400 rounded-full flex items-center justify-center">
-                        <Smartphone className="w-8 h-8" />
-                      </div>
-                      <div>
-                        <h4 className="font-extrabold text-slate-700 text-sm">No has recibido pagos todavía</h4>
-                        <p className="text-xs text-slate-400 mt-1 max-w-xs mx-auto leading-relaxed">
-                          Envía tu link de cobro único a tus clientes para comenzar a recibir notificaciones automáticas.
-                        </p>
-                      </div>
-                    </div>
-                  ) : (
-                    pagosList.map((pago, idx) => (
-                      <div
-                        key={pago.id || idx}
-                        onClick={() => handleOpenPagoDetail(pago)}
-                        className="bg-white p-4 rounded-3xl border-l-4 border-emerald-500 card-shadow flex justify-between items-center cursor-pointer transition hover:-translate-y-0.5"
-                      >
-                        <div className="space-y-1 pr-3 max-w-[70%]">
-                          <p className="font-extrabold text-slate-900 leading-snug truncate text-sm">
-                            {pago.nombre || 'Anónimo'}
-                          </p>
-                          <p className="text-emerald-600 font-extrabold text-xs">
-                            {pago.monto} Bs <span className="text-slate-450 font-normal">| {pago.concepto || 'Sin concepto'}</span>
-                          </p>
-                          <div className="flex items-center gap-1.5 text-[9px] font-bold text-slate-400">
-                            <span>Ref: {pago.referencia}</span>
-                            <span>•</span>
-                            <span>{pago.fecha_registro ? new Date(pago.fecha_registro).toLocaleString('es-VE') : 'Reciente'}</span>
-                          </div>
-                        </div>
-
-                        <div className="shrink-0 flex items-center gap-2">
-                          {pago.url_imagen ? (
-                            <div className="w-12 h-12 rounded-xl overflow-hidden border border-slate-100 bg-slate-50 shadow-sm">
-                              <img src={pago.url_imagen} alt="Capture" className="w-full h-full object-cover" />
-                            </div>
-                          ) : (
-                            <div className="w-12 h-12 bg-slate-50 border border-slate-100 rounded-xl flex items-center justify-center text-slate-400">
-                              <Upload className="w-4 h-4" />
-                            </div>
-                          )}
-                          <button
-                            type="button"
-                            className="text-[10px] font-black text-emerald-600 bg-emerald-50 px-2.5 py-1.5 rounded-lg hover:bg-emerald-100 transition"
-                          >
-                            Ver
-                          </button>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* SUB-VIEW: PERFIL COBROS */}
-            {dashboardTab === 'perfil' && (
-              <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-xl shadow-slate-100/50 space-y-4 animate-fade-in">
-                <div>
-                  <h3 className="font-black text-lg text-slate-900">Configura tus Datos de Cobro</h3>
-                  <p className="text-xs text-slate-450 mt-1">
-                    Estos datos serán mostrados a tus deudores o clientes finales en la pantalla de reporte de pago móvil.
-                  </p>
-                </div>
-
-                {/* QR IMPORTER SYSTEM */}
-                <div className="bg-emerald-50/40 rounded-2xl p-4 border border-emerald-100/80 flex flex-col gap-3">
-                  <div className="flex gap-3">
-                    <div className="bg-emerald-500 text-white w-9 h-9 rounded-xl flex items-center justify-center shrink-0 shadow-sm">
-                      <QrCode className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h4 className="font-extrabold text-xs text-emerald-900 flex items-center gap-1.5">
-                        Importar desde Código QR
-                        <span className="bg-emerald-200/50 text-emerald-800 text-[8px] font-black uppercase px-1.5 py-0.5 rounded tracking-wide">Ahorra tiempo</span>
-                      </h4>
-                      <p className="text-[10px] text-emerald-700/95 font-medium leading-relaxed mt-0.5">
-                        Sube la imagen de tu Pago Móvil o usa tu cámara. El sistema rellenará banco, teléfono y cédula al instante.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 mt-1">
-                    {/* Upload QR Image Button */}
-                    <label className="bg-white border border-slate-200 hover:border-emerald-300 rounded-xl px-3 py-2 flex items-center justify-center gap-1.5 cursor-pointer hover:bg-emerald-50/20 transition shadow-sm text-[10px] font-black text-slate-700 h-9.5">
-                      <Upload className="w-3.5 h-3.5 text-emerald-500" />
-                      <span>Subir Imagen QR</span>
+                {/* Adjuntos */}
+                <motion.div variants={cardVariants} className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100">
+                  <h2 className="text-lg font-bold text-slate-800 border-b pb-4 mb-4 flex items-center gap-2">
+                    <Upload className="w-5 h-5 text-green-600" />
+                    Adjuntos Clínicos
+                  </h2>
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                    <label className="cursor-pointer bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold py-2.5 px-4 rounded-xl text-sm transition flex items-center gap-2">
+                      <Plus className="w-4 h-4 text-green-600" />
+                      Subir Imágenes (Max 5)
                       <input 
                         type="file" 
-                        accept="image/*" 
-                        onChange={handleQrFileUpload} 
+                        ref={fileInputRef}
+                        accept="image/jpeg, image/png" 
+                        multiple 
                         className="hidden" 
+                        onChange={handleImagenesSelect} 
                       />
                     </label>
+                    <div className="flex gap-2 overflow-x-auto w-full py-1">
+                      {imagenesTemp.map((item, idx) => (
+                        <div key={idx} className="relative w-16 h-16 rounded-xl overflow-hidden border shadow-sm flex-shrink-0">
+                          <img src={item.previewURL} className="w-full h-full object-cover" alt="Preview" />
+                          <button 
+                            type="button" 
+                            onClick={() => removeImagenTemp(idx)}
+                            className="absolute top-1 right-1 bg-red-600/95 hover:bg-red-700 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs transition"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </motion.div>
 
-                    {/* Camera QR Scan Button */}
-                    <button
-                      type="button"
-                      onClick={startCameraScanning}
-                      className="bg-white border border-slate-200 hover:border-emerald-300 rounded-xl px-3 py-2 flex items-center justify-center gap-1.5 hover:bg-emerald-50/20 transition shadow-sm text-[10px] font-black text-slate-700 h-9.5"
+                {/* Botones Guardado */}
+                <div className="flex gap-4 sticky bottom-4 z-10 bg-white/95 backdrop-blur-md p-4 rounded-2xl shadow-xl border border-slate-200">
+                  <button 
+                    type="submit" 
+                    className="flex-1 bg-green-600 hover:bg-green-700 text-white font-bold py-3.5 rounded-xl shadow-md hover:shadow-lg transition flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Database className="w-4 h-4" />
+                    {editandoId ? 'Actualizar Registro' : 'Guardar Registro'}
+                  </button>
+                  {editandoId && (
+                    <button 
+                      type="button" 
+                      onClick={cancelarEdicion} 
+                      className="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-3.5 px-6 rounded-xl transition cursor-pointer"
                     >
-                      <Camera className="w-3.5 h-3.5 text-emerald-500" />
-                      <span>Escanear con Cámara</span>
+                      Cancelar Edición
+                    </button>
+                  )}
+                </div>
+              </form>
+
+              {/* Resultado Panel */}
+              {atencionActualParaImprimir && (
+                <motion.div 
+                  initial={{ opacity: 0, scale: 0.98 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  className="mt-8 bg-gradient-to-br from-green-50 to-emerald-50 rounded-3xl p-6 border border-green-200 shadow-sm relative overflow-hidden"
+                >
+                  <h3 className="text-xl font-bold text-green-900 mb-2 flex items-center gap-2">
+                    <CheckCircle className="w-6 h-6 text-emerald-600" />
+                    Registro Guardado Correctamente
+                  </h3>
+                  <div className="bg-white/80 backdrop-blur rounded-2xl p-4 shadow-inner mb-4">
+                    <pre className="text-xs font-mono whitespace-pre-wrap text-slate-700 leading-relaxed">
+                      {generarResumenTexto(atencionActualParaImprimir)}
+                    </pre>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button 
+                      onClick={() => copiarAlPortapapeles(generarResumenTexto(atencionActualParaImprimir), atencionActualParaImprimir.numAtencion)} 
+                      className="bg-white hover:bg-slate-50 border px-4 py-2 rounded-xl text-sm font-bold text-slate-700 transition flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {copiedStates[atencionActualParaImprimir.numAtencion] ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4" />}
+                      {copiedStates[atencionActualParaImprimir.numAtencion] ? 'Copiado!' : 'Copiar Detalle'}
+                    </button>
+                    <button 
+                      onClick={() => compartirResumen(atencionActualParaImprimir)} 
+                      className="bg-white hover:bg-slate-50 border px-4 py-2 rounded-xl text-sm font-bold text-slate-700 transition flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Share2 className="w-4 h-4" />
+                      Compartir
+                    </button>
+                    <button 
+                      onClick={() => setVistaPreviaAtencion(atencionActualParaImprimir)} 
+                      className="bg-green-600 hover:bg-green-700 text-white px-5 py-2 rounded-xl text-sm font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Printer className="w-4 h-4" />
+                      Imprimir Ficha
                     </button>
                   </div>
+                </motion.div>
+              )}
+            </motion.div>
+          )}
 
-                  {qrScanError && (
-                    <div className="bg-rose-50 border border-rose-100 rounded-xl p-3 flex gap-2 text-rose-800 text-[10px] font-bold mt-1">
-                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-rose-500 mt-0.5" />
-                      <p>{qrScanError}</p>
-                    </div>
-                  )}
-                </div>
-
-                <div className="space-y-4.5">
-                  {/* Name */}
-                  <div>
-                    <label className="block text-xs font-bold text-slate-400 mb-1 ml-1">Tu Nombre o Empresa</label>
-                    <input
-                      type="text"
-                      required
-                      value={perfName}
-                      onChange={(e) => setPerfName(e.target.value)}
-                      placeholder="Ej. Inversiones Pérez C.A."
-                      className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all duration-300"
+          {/* TAB 2: HISTORIAL */}
+          {currentTab === 'historial' && (
+            <motion.div 
+              variants={containerVariants}
+              initial="hidden"
+              animate="visible"
+              className="space-y-6"
+            >
+              <motion.div variants={cardVariants} className="bg-white p-5 rounded-3xl shadow-sm border border-slate-100">
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                  <div className="relative">
+                    <input 
+                      type="text" 
+                      placeholder="Buscar por Nombre, Cédula..." 
+                      value={filtroTexto}
+                      onChange={(e) => setFiltroTexto(e.target.value)}
+                      className="w-full border rounded-xl pl-9 pr-4 py-2 text-sm focus:ring-2 focus:ring-green-500 outline-none" 
                     />
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                   </div>
-
-                  {/* Banco */}
-                  <div>
-                    <label className="block text-xs font-bold text-slate-400 mb-1 ml-1">Banco Destino</label>
-                    <input
-                      type="text"
-                      value={perfBanco}
-                      onChange={(e) => setPerfBanco(e.target.value)}
-                      placeholder="Ej. Banesco (0102)"
-                      className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all duration-300"
-                    />
-                  </div>
-
-                  {/* Telefono */}
-                  <div>
-                    <label className="block text-xs font-bold text-slate-400 mb-1 ml-1">Teléfono Pago Móvil</label>
-                    <input
-                      type="text"
-                      value={perfTelefono}
-                      onChange={(e) => setPerfTelefono(e.target.value)}
-                      placeholder="Ej. 04141234567"
-                      className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all duration-300"
-                    />
-                  </div>
-
-                  {/* Cedula / RIF */}
-                  <div>
-                    <label className="block text-xs font-bold text-slate-400 mb-1 ml-1">Cédula o RIF</label>
-                    <input
-                      type="text"
-                      value={perfCedula}
-                      onChange={(e) => setPerfCedula(e.target.value)}
-                      placeholder="Ej. V-12345678"
-                      className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all duration-300"
-                    />
-                  </div>
-
-                  {/* Save profile button */}
-                  <button
-                    type="button"
-                    onClick={handleSaveProfile}
-                    disabled={isSavingProfile}
-                    className="w-full bg-emerald-500 text-white py-4 rounded-2xl font-black text-base shadow-lg shadow-emerald-500/20 hover:bg-emerald-600 transition active:scale-98 flex items-center justify-center gap-2 mt-2"
+                  <select 
+                    value={filtroCategoria}
+                    onChange={(e) => setFiltroCategoria(e.target.value)}
+                    className="border rounded-xl px-4 py-2 text-sm bg-white"
                   >
-                    {isSavingProfile ? (
-                      <>
-                        <Loader2 className="w-5 h-5 animate-spin" />
-                        <span>Guardando...</span>
-                      </>
-                    ) : (
-                      <span>Guardar Configuración</span>
-                    )}
-                  </button>
+                    <option value="">Todas las Patologías</option>
+                    <option value="Síndrome Viral">Síndrome Viral</option>
+                    <option value="Control de Presión Arterial">Control de Presión Arterial</option>
+                    <option value="Heridas y Traumas Laborales">Heridas y Traumas Laborales</option>
+                    <option value="Consulta General">Consulta General</option>
+                    <option value="Sintomático Respiratorio">Sintomático Respiratorio</option>
+                    <option value="Patología Digestiva">Patología Digestiva</option>
+                    <option value="Osteomuscular">Osteomuscular</option>
+                    <option value="Pre Vacacional">Pre Vacacional</option>
+                    <option value="Post Vacacional">Post Vacacional</option>
+                    <option value="Pre Empleo">Pre Empleo</option>
+                    <option value="Otro">Otro</option>
+                  </select>
+                  <div className="flex gap-2">
+                    <input 
+                      type="date" 
+                      value={filtroDesde}
+                      onChange={(e) => setFiltroDesde(e.target.value)}
+                      className="w-full border rounded-xl px-2 py-2 text-xs focus:ring-2 focus:ring-green-500 outline-none" 
+                    />
+                    <input 
+                      type="date" 
+                      value={filtroHasta}
+                      onChange={(e) => setFiltroHasta(e.target.value)}
+                      className="w-full border rounded-xl px-2 py-2 text-xs focus:ring-2 focus:ring-green-500 outline-none" 
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <button 
+                      onClick={limpiarFiltros} 
+                      className="flex-1 bg-slate-100 hover:bg-slate-200 rounded-xl text-sm font-bold text-slate-700 transition cursor-pointer"
+                    >
+                      Limpiar
+                    </button>
+                    <button 
+                      onClick={handleExportExcel} 
+                      className="flex-1 bg-green-100 hover:bg-green-200 text-green-800 rounded-xl text-sm font-bold transition flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <FileSpreadsheet className="w-4 h-4" />
+                      Excel
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
 
-                  {/* Real-time self-updating QR Code */}
-                  {perfTelefono && perfBanco && (
-                    <div className="mt-4 p-4 bg-slate-50 border border-slate-150 border-dashed rounded-2xl flex flex-col items-center justify-center text-center animate-fade-in">
-                      <div className="flex items-center gap-1.5 mb-2.5">
-                        <QrCode className="w-4 h-4 text-emerald-500" />
-                        <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider">Tu Código QR Generado</span>
-                      </div>
-                      <div className="bg-white p-3 rounded-xl border border-slate-100 shadow-sm mb-3">
-                        <img
-                          src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(generatePagoMovilQrString(perfBanco, perfTelefono, perfCedula))}`}
-                          alt="QR Comercio"
-                          className="w-32 h-32 object-contain"
-                          referrerPolicy="no-referrer"
-                        />
-                      </div>
-                      <p className="text-[10px] text-slate-450 max-w-[200px] leading-relaxed mb-2 font-medium">
-                        Este código QR utiliza el estándar interbancario de Suiche 7B para evitar montos por defecto.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const data = generatePagoMovilQrString(perfBanco, perfTelefono, perfCedula);
-                          copyToClipboard(data, 'qr_raw_merchant');
-                        }}
-                        className="text-[10px] font-black text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-3.5 py-1.5 rounded-lg transition"
+              <div className="flex justify-between items-center px-2">
+                <span className="text-sm font-bold text-slate-600">
+                  Atenciones Registradas: {atencionesFiltradas.length}
+                </span>
+              </div>
+
+              <motion.div variants={containerVariants} className="space-y-3">
+                {atencionesFiltradas.length === 0 ? (
+                  <motion.div variants={cardVariants} className="text-center py-12 bg-white rounded-3xl border border-dashed border-slate-200">
+                    <Search className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+                    <p className="text-sm text-slate-500 font-semibold">No se encontraron atenciones con los criterios aplicados.</p>
+                  </motion.div>
+                ) : (
+                  atencionesFiltradas.map((at) => {
+                    const reposoBadge = at.reposo === 'Sí' && (
+                      <span className="bg-amber-100 text-amber-800 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                        <Activity className="w-3 h-3" />
+                        REPOSO: {at.diasReposo} DÍAS
+                      </span>
+                    );
+                    const accidenteBadge = at.tipoEvento && at.tipoEvento !== 'Enfermedad Común' && (
+                      <span className="bg-red-100 text-red-800 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                        <AlertTriangle className="w-3 h-3" />
+                        {at.tipoEvento.toUpperCase()}
+                      </span>
+                    );
+                    const localBadge = at.id?.startsWith('local_') && (
+                      <span className="bg-sky-100 text-sky-800 border border-sky-200 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                        <CloudOff className="w-3 h-3" />
+                        LOCAL (OFFLINE)
+                      </span>
+                    );
+
+                    return (
+                      <motion.div 
+                        variants={cardVariants}
+                        layout
+                        key={at.id}
+                        className="bg-white hover:bg-slate-50/50 border border-slate-100 rounded-2xl p-5 shadow-sm transition duration-150 flex flex-col md:flex-row justify-between gap-4"
                       >
-                        {copiedStates['qr_raw_merchant'] ? '¡Copiado!' : 'Copiar Texto del QR'}
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2 flex-wrap mb-2">
+                            <span className="text-xs font-mono font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
+                              {at.numAtencion}
+                            </span>
+                            <span className="text-xs font-bold text-green-700 bg-green-50 px-2.5 py-0.5 rounded-full">
+                              {at.categoriaAtencion}
+                            </span>
+                            {reposoBadge}
+                            {accidenteBadge}
+                            {localBadge}
+                          </div>
+                          <h4 className="text-base font-bold text-slate-800 leading-tight">
+                            {at.apellido}, {at.nombre} <span className="text-sm font-normal text-slate-500">(C.I. {at.cedula})</span>
+                          </h4>
+                          <p className="text-xs font-semibold text-slate-500 mt-1 flex items-center gap-3">
+                            <span className="flex items-center gap-1">
+                              <Stethoscope className="w-3.5 h-3.5 text-green-600" />
+                              {at.nombreProfesional}
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                              {at.fecha} ({at.hora})
+                            </span>
+                          </p>
+                          <p className="text-xs text-slate-600 mt-2 bg-slate-50 p-2.5 rounded-xl border border-slate-100 font-medium line-clamp-2">
+                            <strong>Diag:</strong> {at.diagnostico}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 self-end md:self-center">
+                          <button 
+                            onClick={() => setSelectedAtencionId(at.id || null)} 
+                            className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                            Ver Ficha
+                          </button>
+                          <button 
+                            onClick={() => cargarParaEdicion(at)} 
+                            className="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                          >
+                            <Edit className="w-3.5 h-3.5" />
+                            Editar
+                          </button>
+                          <button 
+                            onClick={() => abrirConfirmarEliminar(at.id || '')} 
+                            className="bg-red-50 hover:bg-red-100 text-red-600 px-3 py-2 rounded-xl text-xs font-bold transition flex items-center cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </motion.div>
+                    );
+                  })
+                )}
+              </motion.div>
+
+              {/* Detalle Historial Panel */}
+              <AnimatePresence>
+                {selectedAtencion && (
+                  <motion.div 
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    className="mt-6 bg-slate-100/70 rounded-3xl p-6 border border-slate-200"
+                  >
+                    <div className="flex justify-between items-center mb-4 border-b pb-3">
+                      <h3 className="font-bold text-slate-800 flex items-center gap-2">
+                        <FileText className="w-5 h-5 text-green-600" />
+                        Ficha Detallada de Atención
+                      </h3>
+                      <button 
+                        onClick={() => setSelectedAtencionId(null)} 
+                        className="text-slate-400 hover:text-red-500 transition cursor-pointer"
+                      >
+                        <X className="w-5 h-5" />
                       </button>
                     </div>
-                  )}
-                </div>
-              </div>
-            )}
+                    <pre className="bg-white border border-slate-200 rounded-2xl p-4 text-xs font-mono whitespace-pre-wrap mb-4 text-slate-700 leading-relaxed shadow-inner">
+                      {generarResumenTexto(selectedAtencion)}
+                    </pre>
 
-            {/* SUB-VIEW: ADMIN */}
-            {dashboardTab === 'admin' && userProfile?.rol === 'admin' && (
-              <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-xl shadow-slate-100/50 space-y-6 animate-fade-in">
-                <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-                  <Shield className="w-5 h-5 text-amber-500" />
-                  <h3 className="font-black text-lg text-slate-900">Panel de Administración</h3>
+                    {/* Adjuntos en el historial */}
+                    {selectedAtencion.adjuntos && selectedAtencion.adjuntos.length > 0 && (
+                      <div className="mb-4">
+                        <h4 className="text-xs font-bold text-slate-500 uppercase mb-2">Documentos Adjuntos</h4>
+                        <div className="flex flex-wrap gap-3">
+                          {selectedAtencion.adjuntos.map((imgBase64, index) => (
+                            <img 
+                              key={index}
+                              src={imgBase64} 
+                              className="w-24 h-24 object-cover rounded-xl border shadow-sm cursor-pointer hover:scale-105 transition" 
+                              onClick={() => {
+                                const win = window.open();
+                                win?.document.write(`<img src="${imgBase64}" style="max-width:100%; max-height:100vh; display:block; margin:auto;" />`);
+                              }}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex gap-2">
+                      <button 
+                        onClick={() => copiarAlPortapapeles(generarResumenTexto(selectedAtencion), selectedAtencion.numAtencion)} 
+                        className="bg-white hover:bg-slate-50 border px-4 py-2 rounded-xl text-sm font-bold text-slate-700 transition flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {copiedStates[selectedAtencion.numAtencion] ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4" />}
+                        {copiedStates[selectedAtencion.numAtencion] ? 'Copiado' : 'Copiar Resumen'}
+                      </button>
+                      <button 
+                        onClick={() => setVistaPreviaAtencion(selectedAtencion)} 
+                        className="bg-slate-800 hover:bg-slate-900 text-white px-5 py-2 rounded-xl text-sm font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Printer className="w-4 h-4" />
+                        Imprimir
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </motion.div>
+          )}
+
+          {/* TAB 3: ESTADÍSTICAS */}
+          {currentTab === 'estadisticas' && (
+            <motion.div 
+              variants={containerVariants}
+              initial="hidden"
+              animate="visible"
+              className="space-y-6"
+            >
+              <motion.div variants={cardVariants} className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100">
+                <div className="flex flex-col md:flex-row justify-between items-center mb-6 gap-4 border-b pb-4">
+                  <div>
+                    <h2 className="text-xl font-bold flex items-center gap-2 text-slate-800">
+                      <TrendingUp className="w-5 h-5 text-green-600 animate-pulse" />
+                      Métricas Mensuales de Morbilidad y Salud Ocupacional
+                    </h2>
+                    <p className="text-xs text-slate-400 mt-1">Monitoreo dinámico del estado epidemiológico y laboral de Agropecuaria La Rosaliera</p>
+                  </div>
+                  <input 
+                    type="month" 
+                    value={mesSelector}
+                    onChange={(e) => setMesSelector(e.target.value)}
+                    className="border-2 border-green-200 rounded-xl px-4 py-2 font-bold bg-green-50/50 focus:outline-none focus:ring-2 focus:ring-green-500 text-green-900 shadow-xs cursor-pointer" 
+                  />
                 </div>
 
-                {/* Statistics counters */}
-                <div className="grid grid-cols-3 gap-2 text-center select-none">
-                  <div className="bg-slate-50 rounded-2xl p-3 border border-slate-100">
-                    <p className="text-2xl font-black text-emerald-600">{adminStats.totalComercios}</p>
-                    <p className="text-[10px] font-bold text-slate-450 uppercase">Comercios</p>
-                  </div>
-                  <div className="bg-slate-50 rounded-2xl p-3 border border-slate-100">
-                    <p className="text-2xl font-black text-blue-600">{adminStats.totalPagos}</p>
-                    <p className="text-[10px] font-bold text-slate-450 uppercase">Pagos Totales</p>
-                  </div>
-                  <div className="bg-slate-50 rounded-2xl p-3 border border-slate-100">
-                    <p className="text-2xl font-black text-amber-600">{adminStats.pagosHoy}</p>
-                    <p className="text-[10px] font-bold text-slate-450 uppercase">Registrados Hoy</p>
-                  </div>
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
+                  {/* Total Consultas Card */}
+                  <motion.div 
+                    variants={statCardVariants} 
+                    className="bg-emerald-50/40 border border-emerald-100 p-5 rounded-2xl flex justify-between items-center shadow-xs cursor-default hover:bg-emerald-50/80 transition"
+                  >
+                    <div>
+                      <p className="text-emerald-600 font-bold text-xs uppercase tracking-wider">Consultas Totales</p>
+                      <h4 className="text-3xl font-black text-emerald-900 mt-1">{totalConsultas}</h4>
+                      <p className="text-[10px] text-emerald-700/70 font-semibold mt-1">
+                        {countNuevos} Nuevos • {countControles} Control
+                      </p>
+                    </div>
+                    <div className="w-12 h-12 bg-emerald-100 rounded-2xl flex items-center justify-center text-emerald-600 shadow-xs">
+                      <Stethoscope className="w-6 h-6" />
+                    </div>
+                  </motion.div>
+
+                  {/* Siniestralidad Laboral Card */}
+                  <motion.div 
+                    variants={statCardVariants} 
+                    className="bg-red-50/40 border border-red-100 p-5 rounded-2xl flex justify-between items-center shadow-xs cursor-default hover:bg-red-50/80 transition"
+                  >
+                    <div>
+                      <p className="text-red-600 font-bold text-xs uppercase tracking-wider">Siniestralidad Laboral</p>
+                      <h4 className="text-3xl font-black text-red-900 mt-1">{totalAccidentes}</h4>
+                      <p className="text-[10px] text-red-700/70 font-semibold mt-1">
+                        {totalConsultas > 0 ? ((totalAccidentes / totalConsultas) * 100).toFixed(1) : '0'}% de consultas totales
+                      </p>
+                    </div>
+                    <div className="w-12 h-12 bg-red-100 rounded-2xl flex items-center justify-center text-red-600 shadow-xs animate-bounce-slow">
+                      <AlertTriangle className="w-6 h-6" />
+                    </div>
+                  </motion.div>
+
+                  {/* Reposos Médicos Card */}
+                  <motion.div 
+                    variants={statCardVariants} 
+                    className="bg-amber-50/40 border border-amber-100 p-5 rounded-2xl flex justify-between items-center shadow-xs cursor-default hover:bg-amber-50/80 transition"
+                  >
+                    <div>
+                      <p className="text-amber-600 font-bold text-xs uppercase tracking-wider">Días de Reposo</p>
+                      <h4 className="text-3xl font-black text-amber-900 mt-1">{totalDiasReposo}</h4>
+                      <p className="text-[10px] text-amber-700/70 font-semibold mt-1">Con indicación de descanso</p>
+                    </div>
+                    <div className="w-12 h-12 bg-amber-100 rounded-2xl flex items-center justify-center text-amber-600 shadow-xs">
+                      <Activity className="w-6 h-6" />
+                    </div>
+                  </motion.div>
+
+                  {/* Edad Promedio Card */}
+                  <motion.div 
+                    variants={statCardVariants} 
+                    className="bg-indigo-50/40 border border-indigo-100 p-5 rounded-2xl flex justify-between items-center shadow-xs cursor-default hover:bg-indigo-50/80 transition"
+                  >
+                    <div>
+                      <p className="text-indigo-600 font-bold text-xs uppercase tracking-wider">Edad Promedio</p>
+                      <h4 className="text-3xl font-black text-indigo-900 mt-1">{edadPromedio > 0 ? `${edadPromedio} años` : 'N/D'}</h4>
+                      <p className="text-[10px] text-indigo-700/70 font-semibold mt-1">
+                        M: {countMasculino} • F: {countFemenino}
+                      </p>
+                    </div>
+                    <div className="w-12 h-12 bg-indigo-100 rounded-2xl flex items-center justify-center text-indigo-600 shadow-xs">
+                      <Users className="w-6 h-6" />
+                    </div>
+                  </motion.div>
                 </div>
 
-                {/* Merchants configuration table */}
-                <div className="space-y-2.5">
-                  <h4 className="font-extrabold text-sm text-slate-800">📋 Comercios Registrados</h4>
-                  <div className="overflow-x-auto rounded-2xl border border-slate-100">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead>
-                        <tr className="bg-slate-50 border-b border-slate-100 text-slate-500 font-black">
-                          <th className="p-3">Comercio</th>
-                          <th className="p-3">Contacto</th>
-                          <th className="p-3 text-center">Estado</th>
-                          <th className="p-3 text-right">Acción</th>
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                  {/* Categorization Table */}
+                  <div className="lg:col-span-8 border rounded-3xl overflow-hidden bg-white shadow-xs border-slate-200/60">
+                    <div className="bg-slate-50 border-b p-4 flex justify-between items-center">
+                      <h3 className="font-bold text-slate-700 text-sm flex items-center gap-2">
+                        <FileSpreadsheet className="w-4 h-4 text-green-600" />
+                        Distribución por Categorías de Morbilidad
+                      </h3>
+                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Pasa el cursor para ver desglose</span>
+                    </div>
+                    <table className="w-full text-left text-sm border-collapse">
+                      <thead className="bg-slate-50/50 text-[11px] font-bold uppercase text-slate-400 border-b">
+                        <tr>
+                          <th className="p-4">Categoría de Atención</th>
+                          <th className="p-4 text-center">Casos Registrados</th>
+                          <th className="p-4 text-right">Proporción Porcentual</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 font-medium">
-                        {isAdminLoading ? (
+                      <tbody className="divide-y divide-slate-100 text-slate-700">
+                        {categoriasOrdenadas.length === 0 ? (
                           <tr>
-                            <td colSpan={4} className="p-4 text-center text-slate-500 animate-pulse">
-                              Cargando comercios...
-                            </td>
-                          </tr>
-                        ) : adminComercios.length === 0 ? (
-                          <tr>
-                            <td colSpan={4} className="p-4 text-center text-slate-400">
-                              ℹ️ No hay comercios registrados en el sistema.
+                            <td colSpan={3} className="p-8 text-center text-slate-400 font-semibold">
+                              No hay atenciones registradas en el mes seleccionado.
                             </td>
                           </tr>
                         ) : (
-                          adminComercios.map((comercio) => (
-                            <tr key={comercio.id} className="hover:bg-slate-50/55 transition">
-                              <td className="p-3 font-bold text-slate-800">{comercio.full_name || 'Sin Nombre'}</td>
-                              <td className="p-3 text-slate-450">{comercio.email || 'N/A'}</td>
-                              <td className="p-3 text-center">
-                                <span className={`inline-block px-2.5 py-0.5 rounded-full font-black text-[9px] ${
-                                  comercio.activo
-                                    ? 'bg-emerald-50 text-emerald-700'
-                                    : 'bg-rose-50 text-rose-700'
-                                }`}>
-                                  {comercio.activo ? 'Activo' : 'Inactivo'}
-                                </span>
-                              </td>
-                              <td className="p-3 text-right">
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleMerchantActive(comercio.id, comercio.activo)}
-                                  className={`px-2.5 py-1.5 rounded-lg font-black text-[10px] transition ${
-                                    comercio.activo
-                                      ? 'bg-rose-50 text-rose-600 hover:bg-rose-100'
-                                      : 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100'
-                                  }`}
-                                >
-                                  {comercio.activo ? 'Desactivar' : 'Activar'}
-                                </button>
-                              </td>
-                            </tr>
-                          ))
+                          categoriasOrdenadas.map(([catName, cant], i) => {
+                            const porc = totalConsultas > 0 ? ((cant / totalConsultas) * 100).toFixed(1) : '0';
+                            const isSelected = selectedCategory === catName;
+                            return (
+                              <tr 
+                                key={i} 
+                                className={`transition-all duration-200 border-l-4 ${
+                                  isSelected 
+                                    ? 'bg-green-50/70 border-green-600 font-semibold text-green-950 shadow-xs' 
+                                    : 'hover:bg-slate-50/60 border-transparent'
+                                }`}
+                                onMouseEnter={() => setSelectedCategory(catName)}
+                                onMouseLeave={() => setSelectedCategory(null)}
+                              >
+                                <td className="p-4 flex items-center gap-3">
+                                  <span 
+                                    className="w-3.5 h-3.5 rounded-full flex-shrink-0 border shadow-xs" 
+                                    style={{ backgroundColor: CHART_COLORS[i % CHART_COLORS.length] }} 
+                                  />
+                                  <span>{catName}</span>
+                                </td>
+                                <td className="p-4 text-center font-bold text-slate-800">{cant}</td>
+                                <td className="p-4 text-right font-black text-green-700">{porc}%</td>
+                              </tr>
+                            );
+                          })
                         )}
                       </tbody>
                     </table>
                   </div>
-                </div>
 
-                {/* System actions */}
-                <div className="border-t border-slate-100 pt-4 space-y-2.5">
-                  <h4 className="font-extrabold text-sm text-slate-800">🔧 Herramientas de Administrador</h4>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={handleAdminGenerateTxtReport}
-                      className="bg-slate-800 text-white font-bold text-xs px-4 py-2.5 rounded-xl hover:bg-slate-700 transition"
-                    >
-                      📊 Reporte TXT
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleAdminExportAllExcel}
-                      className="bg-blue-600 text-white font-bold text-xs px-4 py-2.5 rounded-xl hover:bg-blue-700 transition flex items-center gap-1 shadow-sm"
-                    >
-                      <FileSpreadsheet className="w-4 h-4" />
-                      <span>Exportar Todo a Excel</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowActivateMerchantForm(!showActivateMerchantForm);
-                      }}
-                      className="bg-emerald-500 text-white font-bold text-xs px-4 py-2.5 rounded-xl hover:bg-emerald-600 transition"
-                    >
-                      ✅ Activar Comercio por ID
-                    </button>
-                  </div>
-
-                  {showActivateMerchantForm && (
-                    <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4.5 space-y-3 mt-3 shadow-inner max-w-md animate-fade-in">
-                      <div className="flex justify-between items-center">
-                        <span className="text-[11px] font-black text-slate-500 uppercase tracking-wider">Activar Comercio</span>
-                        <button 
-                          type="button" 
-                          onClick={() => {
-                            setShowActivateMerchantForm(false);
-                            setMerchantIdToActivate('');
-                          }} 
-                          className="text-slate-400 hover:text-slate-650 font-extrabold text-[10px]"
-                        >
-                          Cancelar
-                        </button>
-                      </div>
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          value={merchantIdToActivate}
-                          onChange={(e) => setMerchantIdToActivate(e.target.value)}
-                          placeholder="Introduce el ID del comercio..."
-                          className="flex-1 px-3 py-2.5 bg-white border border-slate-200 rounded-xl font-bold text-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                        />
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            if (!merchantIdToActivate.trim()) {
-                              triggerToast("⚠️ Por favor ingresa un ID", "warning");
-                              return;
-                            }
-                            await handleToggleMerchantActive(merchantIdToActivate, false, true);
-                            setMerchantIdToActivate('');
-                            setShowActivateMerchantForm(false);
-                          }}
-                          className="bg-emerald-500 text-white font-extrabold text-xs px-4 py-2.5 rounded-xl hover:bg-emerald-600 transition"
-                        >
-                          Activar
-                        </button>
-                      </div>
-                      <p className="text-[10px] text-slate-500 italic">
-                        El ID de comercio se encuentra en la lista de comercios de arriba, o en el perfil de cada usuario.
-                      </p>
+                  {/* Beautiful Custom SVG Doughnut Chart with Hover Indicator */}
+                  <div className="lg:col-span-4 bg-slate-50 rounded-3xl p-6 border border-slate-200/60 flex flex-col justify-between min-h-[420px] relative overflow-hidden shadow-inner">
+                    <div>
+                      <h4 className="text-xs font-bold text-slate-500 mb-1 text-center uppercase tracking-wider flex items-center justify-center gap-1.5">
+                        <Activity className="w-4 h-4 text-green-600 animate-pulse" />
+                        Distribución Visual
+                      </h4>
+                      <p className="text-[10px] text-slate-400 text-center">Interacción dinámica en tiempo real</p>
                     </div>
-                  )}
-                </div>
 
-                {/* System diagnostic logs */}
-                <div className="border-t border-slate-100 pt-4 space-y-2">
-                  <h4 className="font-extrabold text-sm text-slate-800">📜 Logs del Sistema</h4>
-                  <div className="bg-slate-900 rounded-2xl p-4 max-h-40 overflow-y-auto font-mono text-[10px] text-slate-300 space-y-1.5">
-                    {adminLogs.map((log) => (
-                      <div key={log.id} className="flex gap-2">
-                        <span className="text-slate-500 shrink-0 select-none">[{log.timestamp}]</span>
-                        <span className={
-                          log.type === 'success' ? 'text-emerald-400' :
-                          log.type === 'error' ? 'text-rose-400' :
-                          log.type === 'warning' ? 'text-amber-400' : 'text-slate-300'
-                        }>{log.text}</span>
-                      </div>
-                    ))}
+                    <div className="w-full flex-1 flex items-center justify-center min-h-[250px] relative">
+                      {totalConsultas === 0 ? (
+                        <div className="text-center text-slate-400 font-semibold py-8">
+                          No hay casos registrados en este mes.
+                        </div>
+                      ) : (
+                        <div className="relative w-56 h-56 flex items-center justify-center">
+                          {/* Inner content overlay */}
+                          <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-6 z-10 pointer-events-none">
+                            {(() => {
+                              if (selectedCategory) {
+                                const matched = categoriasOrdenadas.find(([name]) => name === selectedCategory);
+                                const cant = matched ? matched[1] : 0;
+                                const porc = totalConsultas > 0 ? ((cant / totalConsultas) * 100).toFixed(1) : '0';
+                                return (
+                                  <motion.div 
+                                    initial={{ opacity: 0, scale: 0.95 }}
+                                    animate={{ opacity: 1, scale: 1 }}
+                                    className="max-w-[150px] flex flex-col items-center justify-center"
+                                  >
+                                    <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider truncate max-w-[130px]" title={selectedCategory}>
+                                      {selectedCategory}
+                                    </p>
+                                    <p className="text-3xl font-black text-slate-800 mt-1">{cant}</p>
+                                    <span className="inline-block bg-green-100 text-green-800 text-[9px] px-2.5 py-0.5 rounded-full font-bold mt-1 shadow-xs">
+                                      {porc}% del total
+                                    </span>
+                                  </motion.div>
+                                );
+                              } else {
+                                return (
+                                  <motion.div 
+                                    initial={{ opacity: 0 }}
+                                    animate={{ opacity: 1 }}
+                                    className="flex flex-col items-center justify-center"
+                                  >
+                                    <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">
+                                      Total Atendidos
+                                    </p>
+                                    <p className="text-4xl font-black text-green-950 mt-1">{totalConsultas}</p>
+                                    <p className="text-[9px] text-slate-400 mt-1 font-semibold">Pasa el cursor</p>
+                                  </motion.div>
+                                );
+                              }
+                            })()}
+                          </div>
+
+                          <svg className="w-56 h-56 transform -rotate-90 relative z-0">
+                            {/* Inner Circle Track */}
+                            <circle
+                              cx="112"
+                              cy="112"
+                              r="60"
+                              fill="transparent"
+                              stroke="#f1f5f9"
+                              strokeWidth="12"
+                            />
+                            {(() => {
+                              let cumulativePercent = 0;
+                              const r = 60;
+                              const c = 2 * Math.PI * r;
+                              return categoriasOrdenadas.map(([catName, cant], idx) => {
+                                const percent = cant / totalConsultas;
+                                const strokeDashArray = `${percent * c} ${c}`;
+                                const strokeDashOffset = `${-cumulativePercent * c}`;
+                                cumulativePercent += percent;
+
+                                const isSelected = selectedCategory === catName;
+                                return (
+                                  <circle
+                                    key={idx}
+                                    cx="112"
+                                    cy="112"
+                                    r="60"
+                                    fill="transparent"
+                                    stroke={CHART_COLORS[idx % CHART_COLORS.length]}
+                                    strokeWidth={isSelected ? "18" : "12"}
+                                    strokeDasharray={strokeDashArray}
+                                    strokeDashoffset={strokeDashOffset}
+                                    className="transition-all duration-300 cursor-pointer hover:stroke-[18px]"
+                                    onMouseEnter={() => setSelectedCategory(catName)}
+                                    onMouseLeave={() => setSelectedCategory(null)}
+                                  />
+                                );
+                              });
+                            })()}
+                          </svg>
+                        </div>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-2 text-center font-bold uppercase tracking-wider">
+                      La Rosaliera • {mesSelector}
+                    </p>
                   </div>
                 </div>
+
+                {/* ADVANCED PROFILE AND MEDICAL INSIGHTS SECTION */}
+                {totalConsultas > 0 && (
+                  <motion.div 
+                    variants={containerVariants}
+                    initial="hidden"
+                    animate="visible"
+                    className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-8 pt-8 border-t border-slate-100"
+                  >
+                    {/* Demographics Profile Panel */}
+                    <motion.div variants={cardVariants} className="bg-slate-50/40 p-5 rounded-3xl border border-slate-200/50 flex flex-col justify-between">
+                      <div>
+                        <h3 className="font-bold text-slate-700 text-xs uppercase tracking-wider mb-4 flex items-center gap-1.5">
+                          <Users className="w-4 h-4 text-blue-500" />
+                          Perfil Demográfico y Tipo Paciente
+                        </h3>
+                        
+                        {/* Gender Split */}
+                        <div className="space-y-3 mb-6">
+                          <div className="flex justify-between text-xs font-semibold text-slate-500">
+                            <span>Distribución por Sexo</span>
+                            <span>M: {countMasculino} • F: {countFemenino}</span>
+                          </div>
+                          <div className="h-3.5 w-full bg-pink-100/50 rounded-full overflow-hidden flex shadow-xs border">
+                            <div 
+                              className="h-full bg-blue-500 transition-all duration-500" 
+                              style={{ width: `${totalConsultas > 0 ? (countMasculino / totalConsultas) * 100 : 0}%` }}
+                              title={`Masculino: ${countMasculino}`}
+                            />
+                            <div 
+                              className="h-full bg-pink-400 transition-all duration-500" 
+                              style={{ width: `${totalConsultas > 0 ? (countFemenino / totalConsultas) * 100 : 0}%` }}
+                              title={`Femenino: ${countFemenino}`}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Consultation frequency split */}
+                        <div className="space-y-3">
+                          <div className="flex justify-between text-xs font-semibold text-slate-500">
+                            <span>Frecuencia de Admisión</span>
+                            <span>{countNuevos} Nuevos • {countControles} Control</span>
+                          </div>
+                          <div className="h-3.5 w-full bg-emerald-100/50 rounded-full overflow-hidden flex shadow-xs border">
+                            <div 
+                              className="h-full bg-emerald-500 transition-all duration-500" 
+                              style={{ width: `${totalConsultas > 0 ? (countNuevos / totalConsultas) * 100 : 0}%` }}
+                              title={`Primera vez: ${countNuevos}`}
+                            />
+                            <div 
+                              className="h-full bg-emerald-300 transition-all duration-500" 
+                              style={{ width: `${totalConsultas > 0 ? (countControles / totalConsultas) * 100 : 0}%` }}
+                              title={`Controles: ${countControles}`}
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="mt-6 pt-4 border-t border-slate-200/50 flex justify-between items-center text-xs text-slate-500">
+                        <span>Edad Promedio Registrada</span>
+                        <span className="font-bold text-slate-800 bg-slate-200/60 px-2.5 py-0.5 rounded-lg shadow-xs">{edadPromedio} años</span>
+                      </div>
+                    </motion.div>
+
+                    {/* Vitals averages panel */}
+                    <motion.div variants={cardVariants} className="bg-slate-50/40 p-5 rounded-3xl border border-slate-200/50 flex flex-col justify-between">
+                      <div>
+                        <h3 className="font-bold text-slate-700 text-xs uppercase tracking-wider mb-4 flex items-center gap-1.5">
+                          <Heart className="w-4 h-4 text-red-500 animate-pulse" />
+                          Monitoreo de Signos Vitales (Promedios)
+                        </h3>
+
+                        <div className="grid grid-cols-2 gap-3">
+                          <div className="bg-white p-3 rounded-2xl border border-slate-200/40 flex items-center gap-2.5 shadow-xs">
+                            <div className="w-8 h-8 bg-red-50 rounded-full flex items-center justify-center text-red-500 flex-shrink-0">
+                              <Heart className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">Frec. Cardíaca</p>
+                              <p className="text-xs font-black text-slate-800 mt-0.5 truncate">{promedioPulso > 0 ? `${promedioPulso} lpm` : 'N/D'}</p>
+                            </div>
+                          </div>
+
+                          <div className="bg-white p-3 rounded-2xl border border-slate-200/40 flex items-center gap-2.5 shadow-xs">
+                            <div className="w-8 h-8 bg-amber-50 rounded-full flex items-center justify-center text-amber-500 flex-shrink-0">
+                              <Thermometer className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">Temperatura</p>
+                              <p className="text-xs font-black text-slate-800 mt-0.5 truncate">{promedioTemp !== '0' ? `${promedioTemp} °C` : 'N/D'}</p>
+                            </div>
+                          </div>
+
+                          <div className="bg-white p-3 rounded-2xl border border-slate-200/40 flex items-center gap-2.5 shadow-xs">
+                            <div className="w-8 h-8 bg-blue-50 rounded-full flex items-center justify-center text-blue-500 flex-shrink-0">
+                              <Droplet className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">Saturación O₂</p>
+                              <p className="text-xs font-black text-slate-800 mt-0.5 truncate">{promedioSaturacion > 0 ? `${promedioSaturacion}%` : 'N/D'}</p>
+                            </div>
+                          </div>
+
+                          <div className="bg-white p-3 rounded-2xl border border-slate-200/40 flex items-center gap-2.5 shadow-xs">
+                            <div className="w-8 h-8 bg-purple-50 rounded-full flex items-center justify-center text-purple-500 flex-shrink-0">
+                              <Activity className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">P. Arterial</p>
+                              <p className="text-xs font-black text-slate-800 mt-0.5 truncate">{promedioPA || 'N/D'}</p>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="mt-4 text-[10px] text-slate-400 text-center italic">
+                        Valores calculados de signos vitales tomados en triaje.
+                      </div>
+                    </motion.div>
+
+                    {/* Top Diagnoses & Areas */}
+                    <motion.div variants={cardVariants} className="bg-slate-50/40 p-5 rounded-3xl border border-slate-200/50 flex flex-col justify-between">
+                      <div>
+                        <h3 className="font-bold text-slate-700 text-xs uppercase tracking-wider mb-4 flex items-center gap-1.5">
+                          <Award className="w-4 h-4 text-amber-500" />
+                          Rankings Clínicos y Laborales
+                        </h3>
+
+                        {/* Top Diagnoses */}
+                        <div className="mb-4">
+                          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">Diagnósticos Recurrentes</p>
+                          <div className="space-y-1.5">
+                            {topDiagnosticos.length === 0 ? (
+                              <p className="text-xs text-slate-400 italic">No hay diagnósticos especificados</p>
+                            ) : (
+                              topDiagnosticos.slice(0, 3).map((diag, i) => {
+                                const rankColors = ['bg-red-500', 'bg-orange-400', 'bg-yellow-400'];
+                                return (
+                                  <div key={i} className="flex items-center justify-between text-xs">
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-bold text-white flex-shrink-0 ${rankColors[i]}`}>
+                                        {i + 1}
+                                      </span>
+                                      <span className="text-slate-700 font-semibold truncate" title={diag.name}>
+                                        {diag.name}
+                                      </span>
+                                    </div>
+                                    <span className="font-bold text-slate-900 bg-slate-100 px-1.5 py-0.5 rounded-sm flex-shrink-0">
+                                      {diag.count}
+                                    </span>
+                                  </div>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Top Areas */}
+                        <div>
+                          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">Áreas de Mayor Demanda</p>
+                          <div className="space-y-1.5">
+                            {areasOrdenadas.length === 0 ? (
+                              <p className="text-xs text-slate-400 italic">No hay áreas especificadas</p>
+                            ) : (
+                              areasOrdenadas.slice(0, 3).map(([area, cant], i) => {
+                                const areaColors = ['bg-blue-500', 'bg-teal-500', 'bg-indigo-500'];
+                                return (
+                                  <div key={i} className="flex items-center justify-between text-xs">
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${areaColors[i]}`} />
+                                      <span className="text-slate-700 font-semibold truncate" title={area}>
+                                        {area}
+                                      </span>
+                                    </div>
+                                    <span className="font-bold text-slate-900 bg-slate-100 px-1.5 py-0.5 rounded-sm flex-shrink-0">
+                                      {cant}
+                                    </span>
+                                  </div>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </motion.div>
+                  </motion.div>
+                )}
+              </motion.div>
+            </motion.div>
+          )}
+        </div>
+
+        {/* PIE DE PÁGINA DISCRETO */}
+        <footer className="mt-12 border-t border-slate-200 pt-6 text-center text-[11px] text-slate-400 tracking-wider">
+          <p>&copy; 2026 Agropecuaria La Rosaliera &bull; Servicio de Salud Ocupacional &bull; Diseñado por <span className="font-bold hover:text-green-600 transition cursor-default">JJ Designs</span></p>
+        </footer>
+      </div>
+
+      {/* Print area */}
+      <div id="printArea" className="hidden"></div>
+
+      {/* Safe Modal Eliminar */}
+      <AnimatePresence>
+        {idAEliminar && (
+          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <motion.div 
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl border border-slate-100"
+            >
+              <div className="w-16 h-16 bg-red-100 text-red-600 rounded-full flex items-center justify-center text-3xl mx-auto mb-4">
+                <Trash2 className="w-8 h-8" />
               </div>
-            )}
+              <h3 className="text-xl font-bold text-center mb-2 text-slate-800">¿Eliminar Registro?</h3>
+              <p className="text-sm text-center text-slate-500 mb-6">Esta acción es permanente e irreversible en la base de datos de la nube.</p>
+              <div className="flex gap-3">
+                <button 
+                  onClick={() => setIdAEliminar(null)} 
+                  className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl py-3 font-bold transition cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button 
+                  onClick={ejecutarEliminacion} 
+                  className="flex-1 bg-red-600 hover:bg-red-700 text-white rounded-xl py-3 font-bold transition cursor-pointer"
+                >
+                  Eliminar
+                </button>
+              </div>
+            </motion.div>
           </div>
         )}
+      </AnimatePresence>
 
-      </main>
-
-      {/* ==========================================
-           MODAL: CONFIRMACION DE PAGO ENVIADO (DEUDOR)
-           ========================================== */}
-      {showConfirmModal && confirmPagoData && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white p-6 rounded-3xl w-full max-w-sm border border-slate-100 shadow-2xl text-center relative animate-fade-in-up">
-            <div className="w-16 h-16 bg-emerald-50 text-emerald-500 rounded-full flex items-center justify-center mx-auto mb-4 animate-bounce">
-              <Check className="w-8 h-8 stroke-[3]" />
-            </div>
-
-            <h2 className="text-xl font-black text-slate-900">¡Pago Registrado!</h2>
-            <p className="text-xs text-slate-400 mt-1 mb-5">El comercio ha sido notificado exitosamente.</p>
-
-            {/* Receipt Summary Box */}
-            <div className="text-left space-y-1.5 bg-slate-50 p-4 rounded-2xl border border-dashed border-slate-200 mb-5 text-xs font-bold text-slate-700">
-              <div className="flex justify-between border-b border-slate-200/50 py-1.5">
-                <span className="text-slate-400">Cliente</span>
-                <span className="text-slate-900">{confirmPagoData.nombre}</span>
-              </div>
-              <div className="flex justify-between border-b border-slate-200/50 py-1.5">
-                <span className="text-slate-400">Concepto</span>
-                <span className="text-slate-900">{confirmPagoData.concepto}</span>
-              </div>
-              <div className="flex justify-between border-b border-slate-200/50 py-1.5">
-                <span className="text-slate-400">Monto</span>
-                <span className="text-emerald-600 font-extrabold text-sm">{confirmPagoData.monto} Bs</span>
-              </div>
-              <div className="flex justify-between py-1.5">
-                <span className="text-slate-400">Referencia</span>
-                <span className="text-slate-900">{confirmPagoData.referencia}</span>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <button
-                type="button"
-                onClick={() => handleDownloadTxtReceipt(confirmPagoData)}
-                className="w-full py-4 bg-emerald-500 text-white rounded-2xl font-black text-sm shadow-md hover:bg-emerald-600 transition flex items-center justify-center gap-1.5"
-              >
-                <Download className="w-4 h-4" />
-                <span>Descargar Comprobante</span>
-              </button>
-              
-              <button
-                type="button"
-                onClick={() => {
-                  setShowConfirmModal(false);
-                  setConfirmPagoData(null);
-                }}
-                className="w-full py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl font-extrabold text-sm transition"
-              >
-                Cerrar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ==========================================
-           MODAL: DETALLES DE COMPROBANTE (DASHBOARD)
-           ========================================== */}
-      {showDetailModal && selectedPagoDetail && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white p-6 rounded-3xl w-full max-w-sm border border-slate-100 shadow-2xl flex flex-col max-h-[90vh] relative animate-fade-in-up">
-            
-            <div className="flex justify-between items-center mb-4 pb-2 border-b border-slate-100">
-              <h2 className="text-lg font-black text-slate-900">Comprobante de Pago</h2>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowDetailModal(false);
-                  setSelectedPagoDetail(null);
-                }}
-                className="text-slate-400 hover:text-slate-600 transition p-1"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Receipt Summary Box */}
-            <div className="text-left space-y-1.5 bg-slate-50 p-4 rounded-2xl border border-slate-100 mb-4 text-xs font-bold text-slate-700">
-              <div className="flex justify-between border-b border-slate-200/50 py-1.5">
-                <span className="text-slate-400">Cliente</span>
-                <span className="text-slate-900">{selectedPagoDetail.nombre}</span>
-              </div>
-              <div className="flex justify-between border-b border-slate-200/50 py-1.5">
-                <span className="text-slate-400">Concepto</span>
-                <span className="text-slate-900">{selectedPagoDetail.concepto}</span>
-              </div>
-              <div className="flex justify-between border-b border-slate-200/50 py-1.5">
-                <span className="text-slate-400">Monto</span>
-                <span className="text-emerald-600 font-extrabold text-sm">{selectedPagoDetail.monto} Bs</span>
-              </div>
-              <div className="flex justify-between border-b border-slate-200/50 py-1.5">
-                <span className="text-slate-400">Referencia</span>
-                <span className="text-slate-900">{selectedPagoDetail.referencia}</span>
-              </div>
-              <div className="flex justify-between py-1.5">
-                <span className="text-slate-400">Registrado</span>
-                <span className="text-slate-500 font-bold">
-                  {selectedPagoDetail.fecha_registro ? new Date(selectedPagoDetail.fecha_registro).toLocaleString('es-VE') : 'N/A'}
-                </span>
-              </div>
-            </div>
-
-            {/* Full Screen screenshot thumbnail view */}
-            {selectedPagoDetail.url_imagen ? (
-              <div className="flex-grow overflow-y-auto rounded-2xl border border-slate-150 bg-slate-100 p-2 flex items-center justify-center relative group max-h-[35vh]">
-                <img
-                  src={selectedPagoDetail.url_imagen}
-                  alt="Capture de transferencia"
-                  className="max-w-full max-h-full object-contain rounded-xl shadow-md border border-white"
-                />
-                <a
-                  href={selectedPagoDetail.url_imagen}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="absolute bottom-3 right-3 bg-slate-900/80 text-white p-2 rounded-xl backdrop-blur-md opacity-0 group-hover:opacity-100 transition duration-200 hover:scale-105 flex items-center gap-1 text-[10px] font-bold"
+      {/* Vista Previa de Impresión Profesional */}
+      <AnimatePresence>
+        {vistaPreviaAtencion && (
+          <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-md z-50 flex items-center justify-center p-4 overflow-y-auto">
+            <motion.div 
+              initial={{ scale: 0.95, opacity: 0, y: 15 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.95, opacity: 0, y: 15 }}
+              className="bg-white rounded-3xl max-w-4xl w-full shadow-2xl border border-slate-200/50 my-8 overflow-hidden flex flex-col max-h-[90vh]"
+            >
+              {/* Encabezado del Modal */}
+              <div className="bg-slate-900 px-6 py-4 flex items-center justify-between text-white flex-shrink-0">
+                <div className="flex items-center gap-2.5">
+                  <Printer className="w-5 h-5 text-emerald-400" />
+                  <div>
+                    <h3 className="font-bold text-base leading-none">Previsualización del Documento de Impresión</h3>
+                    <p className="text-[10px] text-slate-400 mt-1 uppercase tracking-wider font-semibold">Empresa Agropecuaria La Rosaliera &bull; Ficha Médica</p>
+                  </div>
+                </div>
+                <button 
+                  onClick={() => setVistaPreviaAtencion(null)}
+                  className="text-slate-400 hover:text-white bg-slate-800/80 hover:bg-slate-800 p-2 rounded-xl transition cursor-pointer"
+                  title="Cerrar Previsualización"
                 >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Ampliar</span>
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Botones de Control Superiores */}
+              <div className="bg-slate-50 border-b border-slate-200/60 px-6 py-3 flex flex-wrap gap-2 items-center justify-between flex-shrink-0">
+                <span className="text-xs font-bold text-slate-500">
+                  Formato de Impresión Ocupacional Oficial
+                </span>
+                <div className="flex gap-2">
+                  <button 
+                    onClick={() => {
+                      copiarAlPortapapeles(generarResumenTexto(vistaPreviaAtencion), vistaPreviaAtencion.numAtencion);
+                    }}
+                    className="bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold py-1.5 px-3.5 rounded-xl text-xs transition flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    {copiedStates[vistaPreviaAtencion.numAtencion] ? <Check className="w-3.5 h-3.5 text-green-600" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedStates[vistaPreviaAtencion.numAtencion] ? '¡Copiado!' : 'Copiar Resumen'}
+                  </button>
+                  <a 
+                    href={printBlobUrl || '#'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="bg-green-600 hover:bg-green-700 text-white font-bold py-1.5 px-4 rounded-xl text-xs transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-green-600/10 decoration-none no-underline"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    Enviar a Imprimir / Guardar PDF
+                  </a>
+                </div>
+              </div>
+
+              {/* Contenedor del documento (Scrollable) */}
+              <div className="p-6 md:p-8 overflow-y-auto bg-slate-100/50 flex-1 flex justify-center">
+                <div 
+                  className="bg-white shadow-lg border border-slate-200/80 p-6 md:p-10 rounded-xl w-full max-w-[800px] text-left"
+                  style={{ minHeight: '842px' }}
+                  dangerouslySetInnerHTML={{ __html: generarFichaImpresionHTML(vistaPreviaAtencion) }}
+                />
+              </div>
+
+              {/* Pie del modal */}
+              <div className="bg-slate-50 border-t border-slate-200/80 px-6 py-3 flex justify-end gap-3 flex-shrink-0">
+                <button 
+                  onClick={() => setVistaPreviaAtencion(null)}
+                  className="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-2 px-5 rounded-xl text-xs transition cursor-pointer"
+                >
+                  Cerrar Vista Previa
+                </button>
+                <a 
+                  href={printBlobUrl || '#'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-6 rounded-xl text-xs transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-green-600/10 decoration-none no-underline"
+                >
+                  <Printer className="w-4 h-4" />
+                  Imprimir Documento
                 </a>
               </div>
-            ) : (
-              <div className="h-28 rounded-2xl border border-slate-100 bg-slate-50 flex flex-col items-center justify-center text-slate-400 gap-1 select-none">
-                <Upload className="w-6 h-6 text-slate-350" />
-                <span className="text-[10px] font-bold">Sin comprobante digital adjunto</span>
-              </div>
-            )}
-
-            {/* Actions */}
-            <div className="mt-4 space-y-2">
-              <button
-                type="button"
-                onClick={() => handleDownloadTxtReceipt(selectedPagoDetail)}
-                className="w-full py-3.5 bg-emerald-500 hover:bg-emerald-600 text-white font-black text-xs rounded-2xl transition shadow-md flex items-center justify-center gap-1.5"
-              >
-                <Download className="w-4 h-4" />
-                <span>Descargar Comprobante</span>
-              </button>
-
-              {/* Delete Payment Option */}
-              {showDeleteConfirm ? (
-                <div className="bg-red-50 border border-red-100 rounded-2xl p-3 text-center space-y-2">
-                  <p className="text-[11px] font-extrabold text-red-700 leading-normal">
-                    ¿Estás seguro de que deseas eliminar permanentemente este registro de pago?
-                  </p>
-                  <div className="flex gap-2 justify-center">
-                    <button
-                      type="button"
-                      disabled={isDeletingPago}
-                      onClick={() => handleDeletePago(selectedPagoDetail)}
-                      className="bg-red-600 hover:bg-red-700 text-white font-black text-[10px] px-3.5 py-2 rounded-xl transition flex items-center gap-1 shadow-sm disabled:opacity-50"
-                    >
-                      {isDeletingPago ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Trash2 className="w-3.5 h-3.5" />
-                      )}
-                      <span>Eliminar</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isDeletingPago}
-                      onClick={() => setShowDeleteConfirm(false)}
-                      className="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-[10px] px-3.5 py-2 rounded-xl transition"
-                    >
-                      Cancelar
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setShowDeleteConfirm(true)}
-                  className="w-full py-3 bg-red-50 hover:bg-red-100 text-red-600 rounded-2xl font-black text-xs transition flex items-center justify-center gap-1.5 border border-red-100/50"
-                >
-                  <Trash2 className="w-4 h-4" />
-                  <span>Eliminar Registro</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowDetailModal(false);
-                  setSelectedPagoDetail(null);
-                }}
-                className="w-full py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl font-extrabold text-xs transition"
-              >
-                Cerrar
-              </button>
-            </div>
+            </motion.div>
           </div>
-        </div>
-      )}
-
-      {/* ==========================================
-           MODAL: CODIGO QR PAGO MOVIL
-           ========================================== */}
-      {showQrModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white p-6 rounded-3xl w-full max-w-sm border border-slate-100 shadow-2xl text-center relative animate-fade-in-up">
-            <div className="flex justify-between items-center mb-4 pb-2 border-b border-slate-100">
-              <div className="flex items-center gap-1.5">
-                <QrCode className="w-5 h-5 text-emerald-500" />
-                <h2 className="text-base font-black text-slate-900">QR de Pago Móvil</h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowQrModal(false)}
-                className="text-slate-400 hover:text-slate-600 transition p-1"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <p className="text-xs text-slate-500 mb-4 leading-relaxed">
-              Escanea este código QR con la cámara o desde tu aplicación bancaria para realizar el Pago Móvil.
-            </p>
-
-            {/* QR Code Frame */}
-            <div className="bg-slate-50 p-6 rounded-2xl border border-slate-100 flex flex-col items-center justify-center mb-4 shadow-inner">
-              <div className="bg-white p-4 rounded-xl shadow-md border border-slate-100">
-                <img
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
-                    (() => {
-                      const activeQrProfile = currentView === 'deudor' ? merchantProfile : userProfile;
-                      return activeQrProfile 
-                        ? generatePagoMovilQrString(activeQrProfile.banco || '', activeQrProfile.telefono || '', activeQrProfile.cedula || '')
-                        : '';
-                    })()
-                  )}`}
-                  alt="QR Pago Móvil"
-                  className="w-44 h-44 object-contain"
-                  referrerPolicy="no-referrer"
-                />
-              </div>
-              
-              <div className="mt-4 text-center space-y-1 text-xs">
-                <p className="font-extrabold text-slate-800">
-                  {currentView === 'deudor' ? merchantProfile?.full_name : userProfile?.full_name}
-                </p>
-                <p className="text-[10px] text-slate-500 font-mono">
-                  Banco: {currentView === 'deudor' ? merchantProfile?.banco : userProfile?.banco}
-                </p>
-                <p className="text-[10px] text-slate-500 font-mono">
-                  Teléfono: {currentView === 'deudor' ? merchantProfile?.telefono : userProfile?.telefono}
-                </p>
-                <p className="text-[10px] text-slate-500 font-mono">
-                  CI/RIF: {currentView === 'deudor' ? merchantProfile?.cedula : userProfile?.cedula}
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                const activeQrProfile = currentView === 'deudor' ? merchantProfile : userProfile;
-                const dataStr = activeQrProfile 
-                  ? generatePagoMovilQrString(activeQrProfile.banco || '', activeQrProfile.telefono || '', activeQrProfile.cedula || '')
-                  : '';
-                copyToClipboard(dataStr, 'qr_raw');
-              }}
-              className="w-full py-3.5 bg-slate-950 text-white font-extrabold text-xs rounded-2xl hover:bg-slate-850 active:scale-98 transition flex items-center justify-center gap-1.5"
-            >
-              <Copy className="w-3.5 h-3.5" />
-              <span>Copiar Datos del QR</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ==========================================
-           MODAL: CALCULADORA BÁSICA
-           ========================================== */}
-      {showConverter && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white p-6 rounded-3xl w-full max-w-sm border border-slate-100 shadow-2xl flex flex-col relative animate-fade-in-up">
-            
-            <div className="flex justify-between items-center mb-4 pb-2 border-b border-slate-100">
-              <div className="flex items-center gap-1.5">
-                <Calculator className="w-5 h-5 text-slate-700" />
-                <h2 className="text-base font-black text-slate-900">Calculadora</h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowConverter(false)}
-                className="text-slate-400 hover:text-slate-600 transition p-1"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* CONTENT: MATH CALCULATOR */}
-            <div className="space-y-4">
-              {/* Calculator Display Screen */}
-              <div className="bg-slate-900 rounded-2xl p-4 text-right font-mono text-white min-h-[64px] flex flex-col justify-center shadow-inner relative overflow-hidden">
-                <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500 absolute top-2 left-3">Resultado</span>
-                <span className="text-lg font-bold mt-1 tracking-tight truncate select-all">
-                  {calcDisplay || '0'}
-                </span>
-              </div>
-
-              {/* Arithmetic Pad Grid */}
-              <div className="grid grid-cols-4 gap-2">
-                {['C', 'back', '/', '*'].map((char) => (
-                  <button
-                    key={char}
-                    type="button"
-                    onClick={() => handleCalcBtn(char)}
-                    className={`py-3 font-black text-xs rounded-xl active:scale-95 transition ${
-                      char === 'C' ? 'bg-rose-50 text-rose-600 hover:bg-rose-100' :
-                      char === 'back' ? 'bg-slate-100 text-slate-600 hover:bg-slate-200' : 'bg-slate-150 text-slate-850 hover:bg-slate-200'
-                    }`}
-                  >
-                    {char === 'back' ? '←' : char}
-                  </button>
-                ))}
-
-                {['7', '8', '9', '-'].map((char) => (
-                  <button
-                    key={char}
-                    type="button"
-                    onClick={() => handleCalcBtn(char)}
-                    className={`py-3 font-black text-xs rounded-xl active:scale-95 transition ${
-                      char === '-' ? 'bg-slate-150 text-slate-800 hover:bg-slate-200' : 'bg-white border border-slate-200 text-slate-805 hover:bg-slate-50'
-                    }`}
-                  >
-                    {char}
-                  </button>
-                ))}
-
-                {['4', '5', '6', '+'].map((char) => (
-                  <button
-                    key={char}
-                    type="button"
-                    onClick={() => handleCalcBtn(char)}
-                    className={`py-3 font-black text-xs rounded-xl active:scale-95 transition ${
-                      char === '+' ? 'bg-slate-150 text-slate-800 hover:bg-slate-200' : 'bg-white border border-slate-200 text-slate-805 hover:bg-slate-50'
-                    }`}
-                  >
-                    {char}
-                  </button>
-                ))}
-
-                <div className="col-span-3 grid grid-cols-3 gap-2">
-                  {['1', '2', '3', '0', '.'].map((char) => (
-                    <button
-                      key={char}
-                      type="button"
-                      onClick={() => handleCalcBtn(char)}
-                      className={`py-3 font-black text-xs rounded-xl active:scale-95 transition bg-white border border-slate-200 text-slate-805 hover:bg-slate-50 ${
-                        char === '0' ? 'col-span-2' : ''
-                      }`}
-                    >
-                      {char}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Equals block */}
-                <button
-                  type="button"
-                  onClick={() => handleCalcBtn('=')}
-                  className="bg-emerald-500 text-white font-black text-sm rounded-xl hover:bg-emerald-600 active:scale-95 transition flex items-center justify-center h-full"
-                >
-                  =
-                </button>
-              </div>
-
-              <button
-                type="button"
-                disabled={!calcDisplay || calcDisplay === 'Error'}
-                onClick={() => applyConvertedAmount(calcDisplay)}
-                className="w-full py-3.5 bg-slate-950 disabled:opacity-50 text-white font-black text-xs rounded-2xl shadow-md hover:bg-slate-850 transition flex items-center justify-center gap-1.5"
-              >
-                <Check className="w-4 h-4 text-white" />
-                <span>Aplicar Resultado</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ==========================================
-           MODAL: ESCANER DE CAMARA QR
-           ========================================== */}
-      {showCameraScannerModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white p-6 rounded-3xl w-full max-w-sm border border-slate-100 shadow-2xl flex flex-col relative animate-fade-in-up">
-            
-            <div className="flex justify-between items-center mb-4 pb-2 border-b border-slate-100">
-              <div className="flex items-center gap-1.5">
-                <Camera className="w-5 h-5 text-emerald-500 animate-pulse" />
-                <h2 className="text-base font-black text-slate-900">Escanear Pago Móvil QR</h2>
-              </div>
-              <button
-                type="button"
-                onClick={stopCameraScanning}
-                className="text-slate-400 hover:text-slate-600 transition p-1"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <p className="text-xs text-slate-500 mb-4 leading-relaxed font-medium">
-              Apunta con tu cámara trasera hacia el código QR de tu Pago Móvil. Se detectará y escaneará automáticamente.
-            </p>
-
-            <div className="relative rounded-2xl overflow-hidden bg-slate-950 aspect-square flex items-center justify-center border border-slate-800 shadow-inner">
-              {isCameraLoading ? (
-                <div className="flex flex-col items-center justify-center text-slate-400 gap-2 p-6 text-center">
-                  <Loader2 className="w-8 h-8 animate-spin text-emerald-500" />
-                  <p className="text-xs font-black text-slate-300">Iniciando cámara...</p>
-                </div>
-              ) : (
-                <>
-                  <video
-                    ref={videoRef}
-                    className="w-full h-full object-cover"
-                    playsInline
-                    muted
-                  />
-                  {/* Subtle target reticle over video to guide alignment */}
-                  <div className="absolute inset-8 border-2 border-dashed border-emerald-400/60 rounded-xl pointer-events-none flex items-center justify-center">
-                    <div className="w-4 h-4 border-t-2 border-l-2 border-emerald-400 absolute top-0 left-0"></div>
-                    <div className="w-4 h-4 border-t-2 border-r-2 border-emerald-400 absolute top-0 right-0"></div>
-                    <div className="w-4 h-4 border-b-2 border-l-2 border-emerald-400 absolute bottom-0 left-0"></div>
-                    <div className="w-4 h-4 border-b-2 border-r-2 border-emerald-400 absolute bottom-0 right-0"></div>
-                  </div>
-                </>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={stopCameraScanning}
-              className="mt-4 w-full py-3.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold text-xs rounded-2xl transition"
-            >
-              Cancelar
-            </button>
-          </div>
-        </div>
-      )}
+        )}
+      </AnimatePresence>
     </div>
   );
 }
